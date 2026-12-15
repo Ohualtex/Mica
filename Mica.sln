@@ -15,6 +15,8 @@ Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Mica.Tests", "tests\Mica.Tests\Mica.Tests.csproj", "{393F9D0B-DBCE-4CE4-BF4A-EB4A94AE8274}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Mica.WinForms", "src\Mica.WinForms\Mica.WinForms.csproj", "{8A910DE7-1F36-4952-90D2-25CF0062FA67}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -73,6 +75,18 @@ Global
 		{393F9D0B-DBCE-4CE4-BF4A-EB4A94AE8274}.Release|x64.Build.0 = Release|Any CPU
 		{393F9D0B-DBCE-4CE4-BF4A-EB4A94AE8274}.Release|x86.ActiveCfg = Release|Any CPU
 		{393F9D0B-DBCE-4CE4-BF4A-EB4A94AE8274}.Release|x86.Build.0 = Release|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Debug|x64.Build.0 = Debug|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Debug|x86.Build.0 = Debug|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Release|Any CPU.Build.0 = Release|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Release|x64.ActiveCfg = Release|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Release|x64.Build.0 = Release|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Release|x86.ActiveCfg = Release|Any CPU
+		{8A910DE7-1F36-4952-90D2-25CF0062FA67}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
