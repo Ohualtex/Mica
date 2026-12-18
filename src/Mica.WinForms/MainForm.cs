@@ -1,6 +1,8 @@
 using System.Drawing;
-using DevExpress.LookAndFeel;
+using DevExpress.Utils;
+using DevExpress.XtraBars;
 using DevExpress.XtraEditors;
+using DevExpress.XtraEditors.Controls;
 using DevExpress.XtraTreeList;
 using DevExpress.XtraTreeList.Columns;
 using Mica.Domain.Entities;
@@ -13,7 +15,7 @@ using Mica.WinForms.Views;
 namespace Mica.WinForms;
 
 /// <summary>
-/// Primary DevExpress XtraForm hosting Mica's workspace navigator, polymorphic views, and collapsible Context/AI inspector.
+/// Primary DevExpress XtraForm implementing the serene, Obsidian-inspired Crystal Charcoal workspace shell.
 /// </summary>
 public sealed class MainForm : XtraForm
 {
@@ -39,33 +41,57 @@ public sealed class MainForm : XtraForm
     }
 
     private readonly WorkspaceShellContext _context;
+    private readonly ToolTip _toolTip = new();
 
-    private readonly TextEdit _txtSearch;
-    private readonly SimpleButton _btnNewItem;
-    private readonly SimpleButton _btnLinkFile;
-    private readonly SimpleButton _btnLinkFolder;
-    private readonly SimpleButton _btnImportMd;
+    // Top Bar
+    private readonly Panel _topBar;
+    private readonly Panel _topDivider;
+    private readonly SimpleButton _btnToggleLeft;
+    private readonly PictureBox _picBrandCrystal;
+    private readonly LabelControl _lblBrandName;
+    private readonly LabelControl _lblBreadcrumb;
+    private readonly SimpleButton _btnSearchPill;
     private readonly SimpleButton _btnViewEditor;
     private readonly SimpleButton _btnViewGrid;
     private readonly SimpleButton _btnViewBoard;
-    private readonly SimpleButton _btnToggleContext;
+    private readonly SimpleButton _btnToggleRight;
     private readonly SimpleButton _btnSettings;
 
-    private readonly SplitContainerControl _outerSplit;
-    private readonly SplitContainerControl _centerSplit;
+    // Left Sidebar
+    private readonly Panel _leftSidebar;
+    private readonly Panel _leftDivider;
+    private readonly Panel _leftIconsDivider;
+    private readonly SimpleButton _btnMiniNewNote;
+    private readonly SimpleButton _btnMiniNewSpace;
+    private readonly SimpleButton _btnMiniLinkFile;
+    private readonly SimpleButton _btnMiniVerifyLinks;
+    private readonly SimpleButton _btnMiniImportMd;
     private readonly ListBoxControl _navFilters;
-    private readonly LabelControl _lblNavHeader;
+    private readonly Panel _spacesHeaderDivider;
     private readonly LabelControl _lblSpacesHeader;
     private readonly TreeList _spaceTree;
-    private readonly SimpleButton _btnNewSpace;
-    private readonly SimpleButton _btnNewSubspace;
-    private readonly SimpleButton _btnRenameSpace;
-    private readonly SimpleButton _btnDeleteSpace;
+    private readonly Panel _leftFooterDivider;
+    private readonly LabelControl _lblFooterBrand;
+    private readonly SimpleButton _btnLangToggle;
 
-    private readonly PanelControl _viewHost;
+    // Space Right-Click Popup Menu (DevExpress BarManager)
+    private readonly BarManager _barManager;
+    private readonly PopupMenu _spacePopupMenu;
+    private readonly BarButtonItem _mnuNewRootSpace;
+    private readonly BarButtonItem _mnuNewSubspace;
+    private readonly BarButtonItem _mnuRenameSpace;
+    private readonly BarButtonItem _mnuMoveToRoot;
+    private readonly BarButtonItem _mnuDeleteSpace;
+
+    // Center & Collapsible Right Inspector
+    private readonly Panel _viewHost;
     private readonly EditorViewControl _editorView;
     private readonly GridViewControl _gridView;
     private readonly BoardViewControl _boardView;
+    private readonly IWorkspaceView[] _allViews;
+
+    private readonly Panel _rightDivider;
+    private readonly Panel _rightInspectorHost;
     private readonly ContextAndAiPanel _contextPanel;
 
     private NavScope _activeScope = NavScope.AllItems;
@@ -73,109 +99,139 @@ public sealed class MainForm : XtraForm
     private Guid? _selectedItemId;
     private WorkspaceViewMode _activeViewMode = WorkspaceViewMode.Editor;
     private bool _suppressNavEvents;
+    private Guid? _contextMenuSpaceId;
 
     public MainForm(WorkspaceShellContext context)
     {
         _context = context;
 
         Icon = WorkspaceShellContext.LoadAppIcon();
-        Size = new Size(1380, 840);
-        MinimumSize = new Size(1024, 660);
+        Size = new Size(1340, 820);
+        MinimumSize = new Size(980, 620);
         StartPosition = FormStartPosition.CenterScreen;
-        UserLookAndFeel.Default.SetSkinStyle(_context.Preferences.ThemeSkin);
+        AllowDrop = true;
+        DragEnter += OnWorkspaceDragEnter;
+        DragDrop += OnWorkspaceDragDrop;
 
-        // --- Top Bar ---
-        var topBar = new PanelControl
-        {
-            Dock = DockStyle.Top,
-            Height = 52,
-            Padding = new Padding(10, 8, 10, 8)
-        };
+        // --- DevExpress BarManager for Space Context Menu ---
+        _barManager = new BarManager { Form = this };
+        _spacePopupMenu = new PopupMenu(_barManager);
+        _mnuNewRootSpace = new BarButtonItem(_barManager, "New Space");
+        _mnuNewSubspace = new BarButtonItem(_barManager, "New Subspace");
+        _mnuRenameSpace = new BarButtonItem(_barManager, "Rename");
+        _mnuMoveToRoot = new BarButtonItem(_barManager, "Move to Top Level");
+        _mnuDeleteSpace = new BarButtonItem(_barManager, "Delete Space");
 
-        var topFlow = new FlowLayoutPanel
+        _mnuNewRootSpace.ItemClick += async (_, _) => await CreateSpaceAsync(null);
+        _mnuNewSubspace.ItemClick += async (_, _) => await CreateSpaceAsync(_contextMenuSpaceId ?? _activeSpaceId);
+        _mnuRenameSpace.ItemClick += async (_, _) => await RenameSpaceByIdAsync(_contextMenuSpaceId ?? _activeSpaceId);
+        _mnuMoveToRoot.ItemClick += async (_, _) => await MoveSpaceToRootAsync(_contextMenuSpaceId ?? _activeSpaceId);
+        _mnuDeleteSpace.ItemClick += async (_, _) => await DeleteSpaceByIdAsync(_contextMenuSpaceId ?? _activeSpaceId);
+
+        _spacePopupMenu.AddItems([_mnuNewRootSpace, _mnuNewSubspace, _mnuRenameSpace, _mnuMoveToRoot, _mnuDeleteSpace]);
+
+        // --- 42px Minimal Top Bar ---
+        _topBar = new Panel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(10, 5, 10, 5) };
+        _topDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
+
+        var topLeft = new FlowLayoutPanel
         {
             Dock = DockStyle.Left,
             AutoSize = true,
-            WrapContents = false
+            WrapContents = false,
+            Padding = new Padding(0, 2, 0, 0)
+        };
+        _btnToggleLeft = CreateTopIconButton(28, 28);
+        _btnToggleLeft.Click += (_, _) => ToggleLeftSidebar();
+
+        _picBrandCrystal = new PictureBox
+        {
+            Size = new Size(18, 28),
+            SizeMode = PictureBoxSizeMode.CenterImage,
+            Margin = new Padding(6, 0, 4, 0)
+        };
+        _lblBrandName = new LabelControl { Text = "Mica", Margin = new Padding(0, 6, 4, 0) };
+        _lblBrandName.Appearance.Font = new Font("Segoe UI Semibold", 9.5f);
+        _lblBreadcrumb = new LabelControl { Text = "/ All Items", Margin = new Padding(0, 6, 0, 0) };
+        _lblBreadcrumb.Appearance.Font = new Font("Segoe UI", 9f);
+
+        topLeft.Controls.AddRange(new Control[] { _btnToggleLeft, _picBrandCrystal, _lblBrandName, _lblBreadcrumb });
+
+        var topRight = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            WrapContents = false,
+            Padding = new Padding(0, 2, 0, 0)
         };
 
-        _txtSearch = new TextEdit { Width = 230, Margin = new Padding(0, 4, 8, 0) };
-        _txtSearch.TextChanged += async (_, _) => await RefreshWorkspaceAsync();
+        _btnSearchPill = new SimpleButton { Size = new Size(210, 28), Margin = new Padding(0, 0, 10, 0), ImageToTextAlignment = ImageAlignToText.LeftCenter };
+        _btnSearchPill.Appearance.Font = new Font("Segoe UI", 8.5f);
+        _btnSearchPill.Appearance.TextOptions.HAlignment = HorzAlignment.Near;
+        _btnSearchPill.Click += async (_, _) => await OpenQuickSwitcherAsync();
 
-        _btnNewItem = new SimpleButton { Size = new Size(125, 32), Margin = new Padding(0, 1, 6, 0) };
-        _btnLinkFile = new SimpleButton { Size = new Size(125, 32), Margin = new Padding(0, 1, 6, 0) };
-        _btnLinkFolder = new SimpleButton { Size = new Size(105, 32), Margin = new Padding(0, 1, 6, 0) };
-        _btnImportMd = new SimpleButton { Size = new Size(125, 32), Margin = new Padding(0, 1, 14, 0) };
-
-        _btnNewItem.Click += async (_, _) => await CreateNewItemAsync();
-        _btnLinkFile.Click += async (_, _) => await LinkPhysicalFileAsync();
-        _btnLinkFolder.Click += async (_, _) => await LinkPhysicalFolderAsync();
-        _btnImportMd.Click += async (_, _) => await ImportMarkdownAsync();
-
-        _btnViewEditor = new SimpleButton { Size = new Size(98, 32), Margin = new Padding(0, 1, 4, 0) };
-        _btnViewGrid = new SimpleButton { Size = new Size(98, 32), Margin = new Padding(0, 1, 4, 0) };
-        _btnViewBoard = new SimpleButton { Size = new Size(98, 32), Margin = new Padding(0, 1, 10, 0) };
+        _btnViewEditor = CreateTopIconButton(28, 28);
+        _btnViewGrid = CreateTopIconButton(28, 28);
+        _btnViewBoard = CreateTopIconButton(28, 28);
         _btnViewEditor.Click += async (_, _) => await SwitchViewAsync(WorkspaceViewMode.Editor);
         _btnViewGrid.Click += async (_, _) => await SwitchViewAsync(WorkspaceViewMode.Grid);
         _btnViewBoard.Click += async (_, _) => await SwitchViewAsync(WorkspaceViewMode.Board);
 
-        topFlow.Controls.AddRange(new Control[]
+        _btnToggleRight = CreateTopIconButton(28, 28);
+        _btnToggleRight.Margin = new Padding(8, 0, 4, 0);
+        _btnToggleRight.Click += (_, _) => ToggleRightInspector();
+
+        _btnSettings = CreateTopIconButton(28, 28);
+        _btnSettings.Click += async (_, _) => await OpenSettingsAsync();
+
+        topRight.Controls.AddRange(new Control[]
         {
-            _txtSearch, _btnNewItem, _btnLinkFile, _btnLinkFolder, _btnImportMd,
-            _btnViewEditor, _btnViewGrid, _btnViewBoard
+            _btnSearchPill, _btnViewEditor, _btnViewGrid, _btnViewBoard, _btnToggleRight, _btnSettings
         });
 
-        var rightTopFlow = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Right,
-            AutoSize = true,
-            FlowDirection = FlowDirection.RightToLeft,
-            WrapContents = false
-        };
-        _btnSettings = new SimpleButton { Size = new Size(92, 32), Margin = new Padding(6, 1, 0, 0) };
-        _btnToggleContext = new SimpleButton { Size = new Size(110, 32), Margin = new Padding(6, 1, 0, 0) };
-        _btnSettings.Click += async (_, _) => await OpenSettingsAsync();
-        _btnToggleContext.Click += (_, _) => ToggleContextPanel();
-        rightTopFlow.Controls.Add(_btnSettings);
-        rightTopFlow.Controls.Add(_btnToggleContext);
+        _topBar.Controls.Add(topLeft);
+        _topBar.Controls.Add(topRight);
 
-        topBar.Controls.Add(topFlow);
-        topBar.Controls.Add(rightTopFlow);
+        // --- 236px Calm Left Sidebar ---
+        _leftSidebar = new Panel { Dock = DockStyle.Left, Width = 236, Padding = new Padding(10, 8, 10, 8) };
+        _leftDivider = new Panel { Dock = DockStyle.Left, Width = 1 };
 
-        // --- Split Layout ---
-        _outerSplit = new SplitContainerControl
-        {
-            Dock = DockStyle.Fill,
-            SplitterPosition = 245,
-            FixedPanel = SplitFixedPanel.Panel1
-        };
-
-        _centerSplit = new SplitContainerControl
-        {
-            Dock = DockStyle.Fill,
-            FixedPanel = SplitFixedPanel.Panel2,
-            SplitterPosition = 335
-        };
-
-        // --- Left Navigator ---
-        var leftLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(8),
-            ColumnCount = 1,
-            RowCount = 5
-        };
+        var leftLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7 };
         leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 125));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 9));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 118));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 9));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        _lblNavHeader = CreateHeaderLabel();
-        _navFilters = new ListBoxControl { Dock = DockStyle.Fill, ItemHeight = 26 };
+        var miniIconBar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
+        _btnMiniNewNote = CreateTopIconButton(30, 28);
+        _btnMiniNewSpace = CreateTopIconButton(30, 28);
+        _btnMiniLinkFile = CreateTopIconButton(30, 28);
+        _btnMiniVerifyLinks = CreateTopIconButton(30, 28);
+        _btnMiniImportMd = CreateTopIconButton(30, 28);
 
-        _lblSpacesHeader = CreateHeaderLabel();
-        _lblSpacesHeader.Padding = new Padding(0, 8, 0, 2);
+        _btnMiniNewNote.Click += async (_, _) => await CreateNewItemAsync();
+        _btnMiniNewSpace.Click += async (_, _) => await CreateSpaceAsync(null);
+        _btnMiniLinkFile.Click += async (_, _) => await LinkPhysicalFileAsync();
+        _btnMiniVerifyLinks.Click += async (_, _) => await VerifyAllLinksAsync();
+        _btnMiniImportMd.Click += async (_, _) => await ImportMarkdownAsync();
+        miniIconBar.Controls.AddRange(new Control[]
+        {
+            _btnMiniNewNote, _btnMiniNewSpace, _btnMiniLinkFile, _btnMiniVerifyLinks, _btnMiniImportMd
+        });
+
+        _leftIconsDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 4, 0, 4) };
+
+        _navFilters = new ListBoxControl { Dock = DockStyle.Fill, ItemHeight = 27, BorderStyle = BorderStyles.NoBorder };
+
+        var spacesHeaderHost = new Panel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(2, 6, 2, 4) };
+        _spacesHeaderDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
+        _lblSpacesHeader = new LabelControl { Dock = DockStyle.Bottom, Padding = new Padding(2, 8, 0, 2) };
+        _lblSpacesHeader.Appearance.Font = new Font("Segoe UI Semibold", 8f);
+        spacesHeaderHost.Controls.Add(_lblSpacesHeader);
+        spacesHeaderHost.Controls.Add(_spacesHeaderDivider);
 
         _spaceTree = new TreeList
         {
@@ -183,6 +239,11 @@ public sealed class MainForm : XtraForm
             KeyFieldName = nameof(SpaceFlatNode.Id),
             ParentFieldName = nameof(SpaceFlatNode.ParentSpaceId)
         };
+        _spaceTree.OptionsBehavior.Editable = false;
+        _spaceTree.OptionsView.ShowColumns = false;
+        _spaceTree.OptionsView.ShowIndicator = false;
+        _spaceTree.RowHeight = 26;
+        _spaceTree.Columns.Add(new TreeListColumn { FieldName = nameof(SpaceFlatNode.Name), Visible = true });
 
         _navFilters.SelectedIndexChanged += async (_, _) =>
         {
@@ -196,10 +257,7 @@ public sealed class MainForm : XtraForm
             _spaceTree.FocusedNode = null;
             await RefreshWorkspaceAsync();
         };
-        _spaceTree.OptionsBehavior.Editable = false;
-        _spaceTree.OptionsView.ShowColumns = false;
-        _spaceTree.OptionsView.ShowIndicator = false;
-        _spaceTree.Columns.Add(new TreeListColumn { FieldName = nameof(SpaceFlatNode.Name), Visible = true });
+
         _spaceTree.FocusedNodeChanged += async (_, _) =>
         {
             if (_suppressNavEvents || _spaceTree.FocusedNode is null)
@@ -218,37 +276,76 @@ public sealed class MainForm : XtraForm
             }
         };
 
-        var spaceActions = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Padding = new Padding(0, 6, 0, 0) };
-        _btnNewSpace = new SimpleButton { Size = new Size(106, 26) };
-        _btnNewSubspace = new SimpleButton { Size = new Size(106, 26) };
-        _btnRenameSpace = new SimpleButton { Size = new Size(106, 26) };
-        _btnDeleteSpace = new SimpleButton { Size = new Size(106, 26) };
+        _spaceTree.MouseUp += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Right)
+            {
+                return;
+            }
 
-        _btnNewSpace.Click += async (_, _) => await CreateSpaceAsync(null);
-        _btnNewSubspace.Click += async (_, _) => await CreateSpaceAsync(_activeSpaceId);
-        _btnRenameSpace.Click += async (_, _) => await RenameSelectedSpaceAsync();
-        _btnDeleteSpace.Click += async (_, _) => await DeleteSelectedSpaceAsync();
-        spaceActions.Controls.AddRange(new Control[] { _btnNewSpace, _btnNewSubspace, _btnRenameSpace, _btnDeleteSpace });
+            var hit = _spaceTree.CalcHitInfo(e.Location);
+            if (hit.Node is not null && _spaceTree.GetDataRecordByNode(hit.Node) is SpaceFlatNode node)
+            {
+                _spaceTree.FocusedNode = hit.Node;
+                _contextMenuSpaceId = node.Id;
+                _mnuNewSubspace.Enabled = true;
+                _mnuRenameSpace.Enabled = true;
+                _mnuMoveToRoot.Enabled = node.ParentSpaceId.HasValue;
+                _mnuDeleteSpace.Enabled = true;
+            }
+            else
+            {
+                _contextMenuSpaceId = null;
+                _mnuNewSubspace.Enabled = false;
+                _mnuRenameSpace.Enabled = false;
+                _mnuMoveToRoot.Enabled = false;
+                _mnuDeleteSpace.Enabled = false;
+            }
 
-        leftLayout.Controls.Add(_lblNavHeader, 0, 0);
-        leftLayout.Controls.Add(_navFilters, 0, 1);
-        leftLayout.Controls.Add(_lblSpacesHeader, 0, 2);
-        leftLayout.Controls.Add(_spaceTree, 0, 3);
-        leftLayout.Controls.Add(spaceActions, 0, 4);
-        _outerSplit.Panel1.Controls.Add(leftLayout);
+            _spacePopupMenu.ShowPopup(_spaceTree.PointToScreen(e.Location));
+        };
+
+        _leftFooterDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 4, 0, 4) };
+        var footerRow = new Panel { Dock = DockStyle.Fill, Height = 26 };
+        _lblFooterBrand = new LabelControl { Dock = DockStyle.Left, Text = "Mica Workspace", Padding = new Padding(2, 5, 0, 0) };
+        _lblFooterBrand.Appearance.Font = new Font("Segoe UI", 8f);
+        _btnLangToggle = new SimpleButton { Dock = DockStyle.Right, Size = new Size(46, 22), Text = "EN" };
+        _btnLangToggle.Appearance.Font = new Font("Segoe UI Semibold", 7.5f);
+        _btnLangToggle.Click += (_, _) =>
+        {
+            var next = _context.Localization.CurrentLanguage == "en" ? "tr" : "en";
+            _context.Preferences.Language = next;
+            _context.Preferences.Save();
+            _context.Localization.SetLanguage(next);
+        };
+        footerRow.Controls.Add(_lblFooterBrand);
+        footerRow.Controls.Add(_btnLangToggle);
+
+        leftLayout.Controls.Add(miniIconBar, 0, 0);
+        leftLayout.Controls.Add(_leftIconsDivider, 0, 1);
+        leftLayout.Controls.Add(_navFilters, 0, 2);
+        leftLayout.Controls.Add(spacesHeaderHost, 0, 3);
+        leftLayout.Controls.Add(_spaceTree, 0, 4);
+        leftLayout.Controls.Add(_leftFooterDivider, 0, 5);
+        leftLayout.Controls.Add(footerRow, 0, 6);
+        _leftSidebar.Controls.Add(leftLayout);
 
         // --- Center View Host ---
-        _viewHost = new PanelControl { Dock = DockStyle.Fill, BorderStyle = DevExpress.XtraEditors.Controls.BorderStyles.NoBorder };
+        _viewHost = new Panel { Dock = DockStyle.Fill };
         _editorView = new EditorViewControl();
         _gridView = new GridViewControl();
         _boardView = new BoardViewControl();
+        _allViews = [_editorView, _gridView, _boardView];
 
-        WireViewEvents(_editorView);
-        WireViewEvents(_gridView);
-        WireViewEvents(_boardView);
+        foreach (var v in _allViews)
+        {
+            WireViewEvents(v);
+        }
 
         _editorView.CreateNoteRequested += async (_, _) => await CreateNewItemAsync();
         _editorView.LinkFileRequested += async (_, _) => await LinkPhysicalFileAsync();
+        _editorView.ImportMarkdownRequested += async (_, _) => await ImportMarkdownAsync();
+        _editorView.QuickSwitchRequested += async (_, _) => await OpenQuickSwitcherAsync();
         _editorView.SaveRequested += async (_, payload) => await SaveItemAsync(payload);
         _editorView.AddTagRequested += async (_, payload) => await AddTagAsync(payload.ItemId, payload.TagName);
         _editorView.RemoveTagRequested += async (_, payload) => await RemoveTagAsync(payload.ItemId, payload.TagId);
@@ -257,19 +354,34 @@ public sealed class MainForm : XtraForm
         _editorView.RestoreRequested += async (_, itemId) => await RestoreItemAsync(itemId);
 
         _viewHost.Controls.Add(_editorView);
-        _centerSplit.Panel1.Controls.Add(_viewHost);
 
-        // --- Right Context & AI Panel ---
+        // --- Right Collapsible Inspector (HIDDEN BY DEFAULT!) ---
+        _rightDivider = new Panel { Dock = DockStyle.Right, Width = 1, Visible = false };
+        _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 345, Visible = false };
         _contextPanel = new ContextAndAiPanel(_context);
         _contextPanel.WorkspaceMutated += async (_, _) => await RefreshWorkspaceAsync();
-        _centerSplit.Panel2.Controls.Add(_contextPanel);
+        _contextPanel.ItemNavigationRequested += async (_, targetItemId) =>
+        {
+            _activeScope = NavScope.AllItems;
+            _activeSpaceId = null;
+            _selectedItemId = targetItemId;
+            await SwitchViewAsync(WorkspaceViewMode.Editor);
+        };
+        _rightInspectorHost.Controls.Add(_contextPanel);
 
-        _outerSplit.Panel2.Controls.Add(_centerSplit);
-
-        Controls.Add(_outerSplit);
-        Controls.Add(topBar);
+        // WinForms docking order: Fill first, then Right, then Left, then Top (reversed add order)
+        Controls.Add(_viewHost);
+        Controls.Add(_rightDivider);
+        Controls.Add(_rightInspectorHost);
+        Controls.Add(_leftDivider);
+        Controls.Add(_leftSidebar);
+        Controls.Add(_topDivider);
+        Controls.Add(_topBar);
 
         _context.Localization.LanguageChanged += (_, _) => ApplyLocalization();
+        _context.Theme.ThemeChanged += (_, _) => ApplyTheme();
+
+        ApplyTheme();
         ApplyLocalization();
 
         Load += async (_, _) =>
@@ -277,6 +389,83 @@ public sealed class MainForm : XtraForm
             await _context.FileLinkService.VerifyAllLinksAsync();
             await RefreshWorkspaceAsync();
         };
+    }
+
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
+    {
+        if (keyData == (Keys.Control | Keys.K))
+        {
+            _ = OpenQuickSwitcherAsync();
+            return true;
+        }
+
+        if (keyData == (Keys.Control | Keys.N))
+        {
+            _ = CreateNewItemAsync();
+            return true;
+        }
+
+        if (keyData == (Keys.Control | Keys.O))
+        {
+            _ = LinkPhysicalFileAsync();
+            return true;
+        }
+
+        if (keyData == (Keys.Control | Keys.I))
+        {
+            _ = ImportMarkdownAsync();
+            return true;
+        }
+
+        if (keyData == (Keys.Control | Keys.S) && _activeViewMode == WorkspaceViewMode.Editor)
+        {
+            _editorView.SaveCurrent();
+            return true;
+        }
+
+        if (keyData == (Keys.Control | Keys.OemPipe))
+        {
+            ToggleLeftSidebar();
+            return true;
+        }
+
+        return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    private void OnWorkspaceDragEnter(object? sender, DragEventArgs e)
+    {
+        if (e.Data?.GetDataPresent(DataFormats.FileDrop) == true)
+        {
+            e.Effect = DragDropEffects.Link;
+        }
+    }
+
+    private async void OnWorkspaceDragDrop(object? sender, DragEventArgs e)
+    {
+        if (e.Data?.GetData(DataFormats.FileDrop) is not string[] paths || paths.Length == 0)
+        {
+            return;
+        }
+
+        try
+        {
+            Guid? lastItemId = null;
+            foreach (var path in paths)
+            {
+                var link = await _context.FileLinkService.AttachPhysicalPathAsync(path, null, _activeSpaceId);
+                lastItemId = link.WorkspaceItemId;
+            }
+
+            if (lastItemId.HasValue)
+            {
+                _selectedItemId = lastItemId;
+                await RefreshWorkspaceAsync();
+            }
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowError(this, Text, ex);
+        }
     }
 
     private void WireViewEvents(IWorkspaceView view)
@@ -297,23 +486,70 @@ public sealed class MainForm : XtraForm
     private async Task SwitchViewAsync(WorkspaceViewMode mode)
     {
         _activeViewMode = mode;
-        IWorkspaceView targetView = mode switch
-        {
-            WorkspaceViewMode.Grid => _gridView,
-            WorkspaceViewMode.Board => _boardView,
-            _ => _editorView
-        };
-
+        var targetView = _allViews.First(v => v.ViewMode == mode);
         _viewHost.Controls.Clear();
         _viewHost.Controls.Add(targetView.AsControl);
+        UpdateViewToggleIcons();
         await RefreshWorkspaceAsync();
     }
 
-    private void ToggleContextPanel()
+    private void ToggleLeftSidebar()
     {
-        _centerSplit.PanelVisibility = _centerSplit.PanelVisibility == SplitPanelVisibility.Both
-            ? SplitPanelVisibility.Panel1
-            : SplitPanelVisibility.Both;
+        var show = !_leftSidebar.Visible;
+        _leftSidebar.Visible = show;
+        _leftDivider.Visible = show;
+    }
+
+    private void ToggleRightInspector()
+    {
+        var show = !_rightInspectorHost.Visible;
+        _rightInspectorHost.Visible = show;
+        _rightDivider.Visible = show;
+        UpdateViewToggleIcons();
+    }
+
+    private async Task OpenQuickSwitcherAsync()
+    {
+        var items = await _context.Items.ListAllAsync();
+        var spaces = await _context.Spaces.ListAllAsync();
+        using var dlg = new QuickSwitcherDialog(
+            items,
+            spaces,
+            _context.Theme,
+            _context.Localization.GetString("Action.SearchPlaceholder"));
+
+        if (dlg.ShowDialog(this) != DialogResult.OK || dlg.SelectedEntry is null)
+        {
+            return;
+        }
+
+        switch (dlg.SelectedEntry.Kind)
+        {
+            case QuickSwitcherDialog.QuickActionKind.OpenItem when dlg.SelectedEntry.TargetId.HasValue:
+                _activeScope = NavScope.AllItems;
+                _activeSpaceId = null;
+                _selectedItemId = dlg.SelectedEntry.TargetId;
+                await SwitchViewAsync(WorkspaceViewMode.Editor);
+                break;
+
+            case QuickSwitcherDialog.QuickActionKind.OpenSpace when dlg.SelectedEntry.TargetId.HasValue:
+                _activeScope = NavScope.Space;
+                _activeSpaceId = dlg.SelectedEntry.TargetId;
+                await RefreshWorkspaceAsync();
+                break;
+
+            case QuickSwitcherDialog.QuickActionKind.CreateNote:
+                await CreateNewItemAsync();
+                break;
+
+            case QuickSwitcherDialog.QuickActionKind.LinkFile:
+                await LinkPhysicalFileAsync();
+                break;
+
+            case QuickSwitcherDialog.QuickActionKind.VerifyLinks:
+                await VerifyAllLinksAsync();
+                break;
+        }
     }
 
     private async Task RefreshWorkspaceAsync()
@@ -321,15 +557,6 @@ public sealed class MainForm : XtraForm
         await RefreshSpacesTreeAsync();
 
         var items = await QueryCurrentScopeItemsAsync();
-        var query = _txtSearch.Text.Trim();
-        if (!string.IsNullOrWhiteSpace(query))
-        {
-            items = items.Where(i =>
-                i.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                i.ContentMarkdown.Contains(query, StringComparison.OrdinalIgnoreCase))
-                .ToList();
-        }
-
         if (_selectedItemId.HasValue && items.All(i => i.Id != _selectedItemId.Value))
         {
             _selectedItemId = items.FirstOrDefault()?.Id;
@@ -345,14 +572,34 @@ public sealed class MainForm : XtraForm
         _editorView.SetTrashMode(_activeScope == NavScope.Trash);
         _editorView.ApplyLocalization(_context.Localization);
 
-        IWorkspaceView activeView = _activeViewMode switch
-        {
-            WorkspaceViewMode.Grid => _gridView,
-            WorkspaceViewMode.Board => _boardView,
-            _ => _editorView
-        };
+        var activeView = _allViews.First(v => v.ViewMode == _activeViewMode);
         activeView.BindItems(rows, selectedDetailed);
-        await _contextPanel.RefreshAsync(selectedDetailed, _activeSpaceId);
+        await UpdateBreadcrumbAsync();
+
+        if (_rightInspectorHost.Visible)
+        {
+            await _contextPanel.RefreshAsync(selectedDetailed, _activeSpaceId);
+        }
+    }
+
+    private async Task UpdateBreadcrumbAsync()
+    {
+        var loc = _context.Localization;
+        if (_activeScope == NavScope.Space && _activeSpaceId.HasValue)
+        {
+            var space = await _context.Spaces.GetByIdAsync(_activeSpaceId.Value);
+            _lblBreadcrumb.Text = space is not null ? $"/ {space.Name}" : "/ Space";
+            return;
+        }
+
+        var key = _activeScope switch
+        {
+            NavScope.Unassigned => "Nav.Unassigned",
+            NavScope.DetachedLinks => "Nav.DetachedLinks",
+            NavScope.Trash => "Nav.Trash",
+            _ => "Nav.AllItems"
+        };
+        _lblBreadcrumb.Text = $"/ {loc.GetString(key)}";
     }
 
     private async Task BindSelectedItemDetailsAsync()
@@ -364,7 +611,10 @@ public sealed class MainForm : XtraForm
             _editorView.BindItems(items.Select(WorkspaceItemRow.FromEntity).ToList(), selectedDetailed);
         }
 
-        await _contextPanel.RefreshAsync(selectedDetailed, _activeSpaceId);
+        if (_rightInspectorHost.Visible)
+        {
+            await _contextPanel.RefreshAsync(selectedDetailed, _activeSpaceId);
+        }
     }
 
     private async Task<WorkspaceItem?> LoadSelectedDetailedAsync()
@@ -412,26 +662,14 @@ public sealed class MainForm : XtraForm
         {
             _spaceTree.DataSource = flatNodes;
             _spaceTree.ExpandAll();
-
-            if (_activeSpaceId.HasValue)
-            {
-                var node = _spaceTree.FindNodeByKeyID(_activeSpaceId.Value);
-                _spaceTree.FocusedNode = node;
-            }
-            else
-            {
-                _spaceTree.FocusedNode = null;
-            }
+            _spaceTree.FocusedNode = _activeSpaceId.HasValue
+                ? _spaceTree.FindNodeByKeyID(_activeSpaceId.Value)
+                : null;
         }
         finally
         {
             _suppressNavEvents = false;
         }
-
-        var hasSpace = _activeScope == NavScope.Space && _activeSpaceId.HasValue;
-        _btnNewSubspace.Enabled = hasSpace;
-        _btnRenameSpace.Enabled = hasSpace;
-        _btnDeleteSpace.Enabled = hasSpace;
     }
 
     private async Task CreateNewItemAsync()
@@ -469,18 +707,13 @@ public sealed class MainForm : XtraForm
         }
     }
 
-    private async Task LinkPhysicalFolderAsync()
+    private async Task VerifyAllLinksAsync()
     {
-        using var dialog = new FolderBrowserDialog();
-        if (dialog.ShowDialog(this) != DialogResult.OK)
-        {
-            return;
-        }
-
         try
         {
-            var link = await _context.FileLinkService.AttachPhysicalPathAsync(dialog.SelectedPath, null, _activeSpaceId);
-            _selectedItemId = link.WorkspaceItemId;
+            var detached = await _context.FileLinkService.VerifyAllLinksAsync();
+            MicaDialogs.ShowInfo(this, _context.Localization.GetString("Action.VerifyLinks"),
+                $"Verification complete. Detached links found: {detached}.");
             await RefreshWorkspaceAsync();
         }
         catch (Exception ex)
@@ -491,10 +724,7 @@ public sealed class MainForm : XtraForm
 
     private async Task ImportMarkdownAsync()
     {
-        using var dialog = new OpenFileDialog
-        {
-            Filter = "Markdown Files (*.md)|*.md|All Files (*.*)|*.*"
-        };
+        using var dialog = new OpenFileDialog { Filter = "Markdown Files (*.md)|*.md|All Files (*.*)|*.*" };
         if (dialog.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -657,14 +887,14 @@ public sealed class MainForm : XtraForm
         }
     }
 
-    private async Task RenameSelectedSpaceAsync()
+    private async Task RenameSpaceByIdAsync(Guid? spaceId)
     {
-        if (!_activeSpaceId.HasValue)
+        if (!spaceId.HasValue)
         {
             return;
         }
 
-        var space = await _context.Spaces.GetByIdAsync(_activeSpaceId.Value);
+        var space = await _context.Spaces.GetByIdAsync(spaceId.Value);
         if (space is null)
         {
             return;
@@ -688,16 +918,34 @@ public sealed class MainForm : XtraForm
         }
     }
 
-    private async Task DeleteSelectedSpaceAsync()
+    private async Task MoveSpaceToRootAsync(Guid? spaceId)
     {
-        if (!_activeSpaceId.HasValue)
+        if (!spaceId.HasValue)
         {
             return;
         }
 
         try
         {
-            var preview = await _context.SpaceService.BuildDeletePreviewAsync(_activeSpaceId.Value);
+            await _context.SpaceService.MoveSpaceAsync(spaceId.Value, null);
+            await RefreshWorkspaceAsync();
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowWarning(this, Text, ex.Message);
+        }
+    }
+
+    private async Task DeleteSpaceByIdAsync(Guid? spaceId)
+    {
+        if (!spaceId.HasValue)
+        {
+            return;
+        }
+
+        try
+        {
+            var preview = await _context.SpaceService.BuildDeletePreviewAsync(spaceId.Value);
             var allSpaces = await _context.Spaces.ListAllAsync();
             var excluded = CollectDescendantIds(preview.SpaceId, allSpaces);
             var candidates = allSpaces.Where(s => !excluded.Contains(s.Id)).OrderBy(s => s.Name).ToList();
@@ -708,8 +956,7 @@ public sealed class MainForm : XtraForm
                 return;
             }
 
-            var plan = dialog.BuildPlan();
-            await _context.SpaceService.DeleteSpaceWithPlanAsync(plan);
+            await _context.SpaceService.DeleteSpaceWithPlanAsync(dialog.BuildPlan());
             _activeSpaceId = null;
             _activeScope = NavScope.AllItems;
             await RefreshWorkspaceAsync();
@@ -725,10 +972,81 @@ public sealed class MainForm : XtraForm
         using var dialog = new SettingsDialog(_context);
         if (dialog.ShowDialog(this) == DialogResult.OK)
         {
-            UserLookAndFeel.Default.SetSkinStyle(_context.Preferences.ThemeSkin);
+            ApplyTheme();
             ApplyLocalization();
             await RefreshWorkspaceAsync();
         }
+    }
+
+    private void ApplyTheme()
+    {
+        var theme = _context.Theme;
+        var p = theme.Current;
+
+        BackColor = p.Canvas;
+        ForeColor = p.Text;
+        _topBar.BackColor = p.Sidebar;
+        _leftSidebar.BackColor = p.Sidebar;
+        _viewHost.BackColor = p.Canvas;
+        _rightInspectorHost.BackColor = p.Sidebar;
+
+        foreach (var div in new[] { _topDivider, _leftDivider, _leftIconsDivider, _spacesHeaderDivider, _leftFooterDivider, _rightDivider })
+        {
+            div.BackColor = p.Border;
+        }
+
+        _picBrandCrystal.Image?.Dispose();
+        _picBrandCrystal.Image = MicaIcons.Render(MicaGlyph.CrystalLogo, p.Accent, 18, p.Accent);
+
+        _lblBrandName.Appearance.ForeColor = p.Text;
+        _lblBrandName.Appearance.Options.UseForeColor = true;
+        _lblBreadcrumb.Appearance.ForeColor = p.Muted;
+        _lblBreadcrumb.Appearance.Options.UseForeColor = true;
+        _lblSpacesHeader.Appearance.ForeColor = p.Muted;
+        _lblSpacesHeader.Appearance.Options.UseForeColor = true;
+        _lblFooterBrand.Appearance.ForeColor = p.Muted;
+        _lblFooterBrand.Appearance.Options.UseForeColor = true;
+
+        theme.StyleFlatButton(_btnSearchPill);
+        _btnSearchPill.ImageOptions.Image?.Dispose();
+        _btnSearchPill.ImageOptions.Image = MicaIcons.Render(MicaGlyph.Search, p.Muted, 14);
+
+        theme.StyleFlatButton(_btnLangToggle);
+        theme.StyleListBox(_navFilters, p.Sidebar);
+        theme.StyleTreeList(_spaceTree);
+
+        SetIconButton(_btnToggleLeft, MicaGlyph.SidebarLeft, p.Muted);
+        SetIconButton(_btnSettings, MicaGlyph.Settings, p.Muted);
+        SetIconButton(_btnMiniNewNote, MicaGlyph.NewNote, p.Muted);
+        SetIconButton(_btnMiniNewSpace, MicaGlyph.NewSpace, p.Muted);
+        SetIconButton(_btnMiniLinkFile, MicaGlyph.LinkFile, p.Muted);
+        SetIconButton(_btnMiniVerifyLinks, MicaGlyph.VerifyLinks, p.Muted);
+        SetIconButton(_btnMiniImportMd, MicaGlyph.ImportMarkdown, p.Muted);
+
+        UpdateViewToggleIcons();
+
+        foreach (var v in _allViews)
+        {
+            v.ApplyTheme(theme);
+        }
+
+        _contextPanel.ApplyTheme(theme);
+    }
+
+    private void UpdateViewToggleIcons()
+    {
+        var p = _context.Theme.Current;
+        SetIconButton(_btnViewEditor, MicaGlyph.ViewEditor, _activeViewMode == WorkspaceViewMode.Editor ? p.Accent : p.Muted, _activeViewMode == WorkspaceViewMode.Editor);
+        SetIconButton(_btnViewGrid, MicaGlyph.ViewTable, _activeViewMode == WorkspaceViewMode.Grid ? p.Accent : p.Muted, _activeViewMode == WorkspaceViewMode.Grid);
+        SetIconButton(_btnViewBoard, MicaGlyph.ViewBoard, _activeViewMode == WorkspaceViewMode.Board ? p.Accent : p.Muted, _activeViewMode == WorkspaceViewMode.Board);
+        SetIconButton(_btnToggleRight, MicaGlyph.SidebarRight, _rightInspectorHost.Visible ? p.Accent : p.Muted, _rightInspectorHost.Visible);
+    }
+
+    private void SetIconButton(SimpleButton button, MicaGlyph glyph, Color strokeColor, bool highlightCard = false)
+    {
+        _context.Theme.StyleFlatButton(button, accent: false, subtle: !highlightCard);
+        button.ImageOptions.Image?.Dispose();
+        button.ImageOptions.Image = MicaIcons.Render(glyph, strokeColor, 16);
     }
 
     private void ApplyLocalization()
@@ -736,23 +1054,26 @@ public sealed class MainForm : XtraForm
         var loc = _context.Localization;
         Text = loc.GetString("App.Title");
 
-        _txtSearch.Properties.NullValuePrompt = loc.GetString("Action.SearchPlaceholder");
-        _btnNewItem.Text = loc.GetString("Action.NewItem");
-        _btnLinkFile.Text = loc.GetString("Action.LinkFile");
-        _btnLinkFolder.Text = loc.GetString("Action.LinkFolder");
-        _btnImportMd.Text = loc.GetString("Action.ImportMarkdown");
-        _btnViewEditor.Text = loc.GetString("View.Editor");
-        _btnViewGrid.Text = loc.GetString("View.Grid");
-        _btnViewBoard.Text = loc.GetString("View.Board");
-        _btnToggleContext.Text = loc.GetString("Action.ToggleContextPanel");
-        _btnSettings.Text = loc.GetString("Action.Settings");
+        _btnSearchPill.Text = $"  {loc.GetString("Action.SearchPlaceholder")}  (Ctrl+K)";
+        _lblSpacesHeader.Text = loc.GetString("Nav.Spaces").ToUpperInvariant();
+        _btnLangToggle.Text = loc.CurrentLanguage.ToUpperInvariant();
 
-        _lblNavHeader.Text = loc.GetString("Nav.Workspace");
-        _lblSpacesHeader.Text = loc.GetString("Nav.Spaces");
-        _btnNewSpace.Text = loc.GetString("Action.NewSpace");
-        _btnNewSubspace.Text = loc.GetString("Action.NewSubspace");
-        _btnRenameSpace.Text = loc.GetString("Action.RenameSpace");
-        _btnDeleteSpace.Text = loc.GetString("Action.DeleteSpace");
+        _toolTip.SetToolTip(_btnToggleLeft, loc.GetString("Nav.Workspace"));
+        _toolTip.SetToolTip(_btnViewEditor, loc.GetString("View.Editor"));
+        _toolTip.SetToolTip(_btnViewGrid, loc.GetString("View.Grid"));
+        _toolTip.SetToolTip(_btnViewBoard, loc.GetString("View.Board"));
+        _toolTip.SetToolTip(_btnToggleRight, loc.GetString("Action.ToggleContextPanel"));
+        _toolTip.SetToolTip(_btnSettings, loc.GetString("Action.Settings"));
+        _toolTip.SetToolTip(_btnMiniNewNote, $"{loc.GetString("Action.NewItem")} (Ctrl+N)");
+        _toolTip.SetToolTip(_btnMiniNewSpace, loc.GetString("Action.NewSpace"));
+        _toolTip.SetToolTip(_btnMiniLinkFile, $"{loc.GetString("Action.LinkFile")} (Ctrl+O)");
+        _toolTip.SetToolTip(_btnMiniVerifyLinks, loc.GetString("Action.VerifyLinks"));
+        _toolTip.SetToolTip(_btnMiniImportMd, $"{loc.GetString("Action.ImportMarkdown")} (Ctrl+I)");
+
+        _mnuNewRootSpace.Caption = loc.GetString("Action.NewSpace");
+        _mnuNewSubspace.Caption = loc.GetString("Action.NewSubspace");
+        _mnuRenameSpace.Caption = loc.GetString("Action.RenameSpace");
+        _mnuDeleteSpace.Caption = loc.GetString("Action.DeleteSpace");
 
         _suppressNavEvents = true;
         try
@@ -778,11 +1099,21 @@ public sealed class MainForm : XtraForm
             _suppressNavEvents = false;
         }
 
-        _editorView.ApplyLocalization(loc);
-        _gridView.ApplyLocalization(loc);
-        _boardView.ApplyLocalization(loc);
+        foreach (var v in _allViews)
+        {
+            v.ApplyLocalization(loc);
+        }
+
         _contextPanel.ApplyLocalization(loc);
+        _ = UpdateBreadcrumbAsync();
     }
+
+    private static SimpleButton CreateTopIconButton(int width, int height) => new()
+    {
+        Size = new Size(width, height),
+        Margin = new Padding(2, 0, 2, 0),
+        ImageOptions = { Location = ImageLocation.MiddleCenter }
+    };
 
     private static HashSet<Guid> CollectDescendantIds(Guid rootId, IReadOnlyList<Space> allSpaces)
     {
@@ -793,24 +1124,14 @@ public sealed class MainForm : XtraForm
             added = false;
             foreach (var space in allSpaces)
             {
-                if (space.ParentSpaceId.HasValue && result.Contains(space.ParentSpaceId.Value))
+                if (space.ParentSpaceId.HasValue && result.Contains(space.ParentSpaceId.Value) && result.Add(space.Id))
                 {
-                    if (result.Add(space.Id))
-                    {
-                        added = true;
-                    }
+                    added = true;
                 }
             }
         }
 
         return result;
-    }
-
-    private static LabelControl CreateHeaderLabel()
-    {
-        var lbl = new LabelControl();
-        lbl.Appearance.Font = new Font("Segoe UI Semibold", 9.5f);
-        return lbl;
     }
 
     private static string SanitizeFileName(string title)
