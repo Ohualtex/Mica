@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
 using DevExpress.XtraEditors;
+using DevExpress.XtraEditors.Controls;
 using DevExpress.XtraTab;
 using Mica.Domain.Contracts;
 using Mica.Domain.Entities;
@@ -11,7 +12,7 @@ using Mica.WinForms.Infrastructure;
 namespace Mica.WinForms.Controls;
 
 /// <summary>
-/// Collapsible right-hand inspector providing space memberships, physical file links, semantic relations, BYOK AI, and activity logs.
+/// Collapsible right-hand inspector with spacious Crystal Charcoal cards, clickable item relations, file relinking, and BYOK AI.
 /// </summary>
 public sealed class ContextAndAiPanel : XtraUserControl
 {
@@ -25,7 +26,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         public override string ToString() => $"[{StatusLabel}] {Link.DisplayName} — {Link.OriginalPath}";
     }
 
-    private sealed record RelationDisplay(ItemRelation Relation, string Summary)
+    private sealed record RelationDisplay(Guid TargetItemId, string Summary)
     {
         public override string ToString() => Summary;
     }
@@ -35,6 +36,10 @@ public sealed class ContextAndAiPanel : XtraUserControl
     private readonly XtraTabPage _tabContext;
     private readonly XtraTabPage _tabAi;
     private readonly XtraTabPage _tabLogs;
+
+    private readonly Panel _cardSpaces;
+    private readonly Panel _cardFiles;
+    private readonly Panel _cardRelations;
 
     private readonly LabelControl _lblSpacesCap;
     private readonly ListBoxControl _lstSpaces;
@@ -72,84 +77,78 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _context = context;
         Dock = DockStyle.Fill;
 
-        _tabs = new XtraTabControl { Dock = DockStyle.Fill };
+        _tabs = new XtraTabControl { Dock = DockStyle.Fill, BorderStyle = BorderStyles.NoBorder };
         _tabContext = new XtraTabPage();
         _tabAi = new XtraTabPage();
         _tabLogs = new XtraTabPage();
 
-        // --- Tab 1: Context & Files ---
-        var ctxLayout = new TableLayoutPanel
+        // --- Tab 1: Scrollable Cards for Context & Files ---
+        var ctxScroll = new XtraScrollableControl { Dock = DockStyle.Fill, Padding = new Padding(10) };
+        var ctxStack = new TableLayoutPanel
         {
-            Dock = DockStyle.Fill,
-            Padding = new Padding(8),
+            Dock = DockStyle.Top,
+            AutoSize = true,
             ColumnCount = 1,
-            RowCount = 9
+            RowCount = 3
         };
-        ctxLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        ctxLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 28f));
-        ctxLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        ctxLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        ctxLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 38f));
-        ctxLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        ctxLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        ctxLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 34f));
-        ctxLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _lblSpacesCap = CreateSectionHeader();
-        _lstSpaces = new ListBoxControl { Dock = DockStyle.Fill };
+        _lstSpaces = new ListBoxControl { Dock = DockStyle.Top, Height = 76 };
         _cmbAvailableSpaces = new ComboBoxEdit { Width = 140 };
-        _cmbAvailableSpaces.Properties.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor;
-        _btnAssignSpace = new SimpleButton { Size = new Size(95, 26) };
-        _btnRemoveSpace = new SimpleButton { Size = new Size(78, 26) };
+        _cmbAvailableSpaces.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
+        _btnAssignSpace = new SimpleButton { Size = new Size(96, 26) };
+        _btnRemoveSpace = new SimpleButton { Size = new Size(74, 26) };
         _btnAssignSpace.Click += async (_, _) => await AssignSpaceAsync();
         _btnRemoveSpace.Click += async (_, _) => await RemoveSpaceAsync();
-        var spaceBtnRow = WrapRow(_cmbAvailableSpaces, _btnAssignSpace, _btnRemoveSpace);
+        _cardSpaces = WrapCard(_lblSpacesCap, _lstSpaces, WrapRow(_cmbAvailableSpaces, _btnAssignSpace, _btnRemoveSpace));
 
         _lblFilesCap = CreateSectionHeader();
-        _lstFiles = new ListBoxControl { Dock = DockStyle.Fill };
-        _btnAttachFile = new SimpleButton { Size = new Size(85, 26) };
-        _btnOpenFile = new SimpleButton { Size = new Size(60, 26) };
-        _btnRelinkFile = new SimpleButton { Size = new Size(80, 26) };
-        _btnVerifyLinks = new SimpleButton { Size = new Size(90, 26) };
+        _lstFiles = new ListBoxControl { Dock = DockStyle.Top, Height = 92 };
+        _btnAttachFile = new SimpleButton { Size = new Size(88, 26) };
+        _btnOpenFile = new SimpleButton { Size = new Size(56, 26) };
+        _btnRelinkFile = new SimpleButton { Size = new Size(78, 26) };
+        _btnVerifyLinks = new SimpleButton { Size = new Size(88, 26) };
         _btnAttachFile.Click += async (_, _) => await AttachFileToCurrentItemAsync();
         _btnOpenFile.Click += (_, _) => OpenSelectedFile();
         _btnRelinkFile.Click += async (_, _) => await RelinkSelectedFileAsync();
         _btnVerifyLinks.Click += async (_, _) => await VerifyAllLinksAsync();
-        var fileBtnRow = WrapRow(_btnAttachFile, _btnOpenFile, _btnRelinkFile, _btnVerifyLinks);
+        _cardFiles = WrapCard(_lblFilesCap, _lstFiles, WrapRow(_btnAttachFile, _btnOpenFile, _btnRelinkFile, _btnVerifyLinks));
 
         _lblRelationsCap = CreateSectionHeader();
-        _lstRelations = new ListBoxControl { Dock = DockStyle.Fill };
+        _lstRelations = new ListBoxControl { Dock = DockStyle.Top, Height = 92 };
+        _lstRelations.DoubleClick += (_, _) =>
+        {
+            if (_lstRelations.SelectedItem is RelationDisplay rel)
+            {
+                ItemNavigationRequested?.Invoke(this, rel.TargetItemId);
+            }
+        };
         _btnAddRelation = new SimpleButton { Size = new Size(105, 26) };
         _btnAddRelation.Click += async (_, _) => await AddRelationAsync();
-        var relBtnRow = WrapRow(_btnAddRelation);
+        _cardRelations = WrapCard(_lblRelationsCap, _lstRelations, WrapRow(_btnAddRelation));
 
-        ctxLayout.Controls.Add(_lblSpacesCap, 0, 0);
-        ctxLayout.Controls.Add(_lstSpaces, 0, 1);
-        ctxLayout.Controls.Add(spaceBtnRow, 0, 2);
-        ctxLayout.Controls.Add(_lblFilesCap, 0, 3);
-        ctxLayout.Controls.Add(_lstFiles, 0, 4);
-        ctxLayout.Controls.Add(fileBtnRow, 0, 5);
-        ctxLayout.Controls.Add(_lblRelationsCap, 0, 6);
-        ctxLayout.Controls.Add(_lstRelations, 0, 7);
-        ctxLayout.Controls.Add(relBtnRow, 0, 8);
-        _tabContext.Controls.Add(ctxLayout);
+        ctxStack.Controls.Add(_cardSpaces, 0, 0);
+        ctxStack.Controls.Add(_cardFiles, 0, 1);
+        ctxStack.Controls.Add(_cardRelations, 0, 2);
+        ctxScroll.Controls.Add(ctxStack);
+        _tabContext.Controls.Add(ctxScroll);
 
         // --- Tab 2: AI Assistant (BYOK) ---
         var aiLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(8),
+            Padding = new Padding(10),
             ColumnCount = 1,
             RowCount = 6
         };
         aiLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         aiLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         aiLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        aiLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 55f));
-        aiLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 45f));
+        aiLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 58f));
+        aiLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 42f));
         aiLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        _lblAiHint = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Vertical, Dock = DockStyle.Fill };
+        _lblAiHint = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Vertical, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6) };
         _btnSummarize = new SimpleButton { Size = new Size(125, 28) };
         _btnSuggestTags = new SimpleButton { Size = new Size(125, 28) };
         _btnSummarize.Click += async (_, _) => await RunAiTaskAsync(AiTaskKind.Summarize);
@@ -157,9 +156,9 @@ public sealed class ContextAndAiPanel : XtraUserControl
         var aiActionRow = WrapRow(_btnSummarize, _btnSuggestTags);
 
         _txtAskPrompt = new TextEdit { Dock = DockStyle.Fill };
-        _btnAskWorkspace = new SimpleButton { Size = new Size(115, 26) };
+        _btnAskWorkspace = new SimpleButton { Size = new Size(112, 26) };
         _btnAskWorkspace.Click += async (_, _) => await AskWorkspaceAsync();
-        var askRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1 };
+        var askRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 4, 0, 6) };
         askRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         askRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         askRow.Controls.Add(_txtAskPrompt, 0, 0);
@@ -168,7 +167,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _memoAiOutput = new MemoEdit { Dock = DockStyle.Fill };
         _memoAiOutput.Properties.ReadOnly = true;
 
-        _chkSuggestedTags = new CheckedListBoxControl { Dock = DockStyle.Fill };
+        _chkSuggestedTags = new CheckedListBoxControl { Dock = DockStyle.Fill, BorderStyle = BorderStyles.NoBorder };
         _btnApplyTags = new SimpleButton { Dock = DockStyle.Right, Size = new Size(155, 28), Enabled = false };
         _btnApplyTags.Click += async (_, _) => await ApplySelectedTagsAsync();
 
@@ -181,7 +180,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _tabAi.Controls.Add(aiLayout);
 
         // --- Tab 3: Activity Log ---
-        _lstActivityLogs = new ListBoxControl { Dock = DockStyle.Fill };
+        _lstActivityLogs = new ListBoxControl { Dock = DockStyle.Fill, BorderStyle = BorderStyles.NoBorder };
         _tabLogs.Controls.Add(_lstActivityLogs);
 
         _tabs.TabPages.AddRange([_tabContext, _tabAi, _tabLogs]);
@@ -189,6 +188,49 @@ public sealed class ContextAndAiPanel : XtraUserControl
     }
 
     public event EventHandler? WorkspaceMutated;
+
+    public event EventHandler<Guid>? ItemNavigationRequested;
+
+    public void ApplyTheme(MicaThemeManager theme)
+    {
+        var p = theme.Current;
+        BackColor = p.Sidebar;
+        _tabContext.BackColor = p.Sidebar;
+        _tabAi.BackColor = p.Sidebar;
+        _tabLogs.BackColor = p.Sidebar;
+
+        foreach (var card in new[] { _cardSpaces, _cardFiles, _cardRelations })
+        {
+            card.BackColor = p.Canvas;
+        }
+
+        foreach (var lbl in new[] { _lblSpacesCap, _lblFilesCap, _lblRelationsCap, _lblAiHint })
+        {
+            lbl.Appearance.ForeColor = p.Muted;
+            lbl.Appearance.Options.UseForeColor = true;
+        }
+
+        theme.StyleListBox(_lstSpaces, p.Canvas);
+        theme.StyleListBox(_lstFiles, p.Canvas);
+        theme.StyleListBox(_lstRelations, p.Canvas);
+        theme.StyleListBox(_lstActivityLogs, p.Sidebar);
+        theme.StyleListBox(_chkSuggestedTags, p.Canvas);
+
+        theme.StyleTextEdit(_txtAskPrompt, p.Canvas);
+        theme.StyleMemoEdit(_memoAiOutput, p.Canvas);
+
+        foreach (var btn in new[]
+                 {
+                     _btnAssignSpace, _btnRemoveSpace, _btnAttachFile, _btnOpenFile,
+                     _btnRelinkFile, _btnVerifyLinks, _btnAddRelation, _btnSummarize,
+                     _btnSuggestTags, _btnAskWorkspace
+                 })
+        {
+            theme.StyleFlatButton(btn);
+        }
+
+        theme.StyleFlatButton(_btnApplyTags, accent: true);
+    }
 
     public async Task RefreshAsync(WorkspaceItem? selectedItem, Guid? activeSpaceId)
     {
@@ -227,13 +269,13 @@ public sealed class ContextAndAiPanel : XtraUserControl
             foreach (var outRel in selectedItem.OutgoingRelations)
             {
                 var targetName = outRel.TargetItem?.Title ?? outRel.TargetItemId.ToString();
-                _lstRelations.Items.Add(new RelationDisplay(outRel, $"→ [{outRel.RelationLabel}] {targetName}"));
+                _lstRelations.Items.Add(new RelationDisplay(outRel.TargetItemId, $"-> [{outRel.RelationLabel}] {targetName}"));
             }
 
             foreach (var inRel in selectedItem.IncomingRelations)
             {
                 var srcName = inRel.SourceItem?.Title ?? inRel.SourceItemId.ToString();
-                _lstRelations.Items.Add(new RelationDisplay(inRel, $"← [{inRel.RelationLabel}] {srcName}"));
+                _lstRelations.Items.Add(new RelationDisplay(inRel.SourceItemId, $"<- [{inRel.RelationLabel}] {srcName}"));
             }
         }
 
@@ -563,16 +605,33 @@ public sealed class ContextAndAiPanel : XtraUserControl
         }
     }
 
+    private static Panel WrapCard(LabelControl header, Control list, Control footerRow)
+    {
+        var card = new Panel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            Padding = new Padding(10),
+            Margin = new Padding(0, 0, 0, 10)
+        };
+        var inner = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 3 };
+        inner.Controls.Add(header, 0, 0);
+        inner.Controls.Add(list, 0, 1);
+        inner.Controls.Add(footerRow, 0, 2);
+        card.Controls.Add(inner);
+        return card;
+    }
+
     private static LabelControl CreateSectionHeader()
     {
-        var lbl = new LabelControl { Margin = new Padding(0, 4, 0, 2) };
-        lbl.Appearance.Font = new Font("Segoe UI Semibold", 9f);
+        var lbl = new LabelControl { Margin = new Padding(0, 0, 0, 6) };
+        lbl.Appearance.Font = new Font("Segoe UI Semibold", 8.75f);
         return lbl;
     }
 
     private static FlowLayoutPanel WrapRow(params Control[] controls)
     {
-        var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true };
+        var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 6, 0, 0) };
         panel.Controls.AddRange(controls);
         return panel;
     }
