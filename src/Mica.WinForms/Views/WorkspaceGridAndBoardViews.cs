@@ -7,11 +7,12 @@ using DevExpress.XtraGrid.Views.Grid;
 using DevExpress.XtraGrid.Views.Tile;
 using Mica.Domain.Contracts;
 using Mica.Domain.Entities;
+using Mica.WinForms.Infrastructure;
 
 namespace Mica.WinForms.Views;
 
 /// <summary>
-/// Tabular DevExpress GridControl presentation of workspace items.
+/// Tabular DevExpress GridControl presentation styled with Crystal Charcoal tokens.
 /// </summary>
 public sealed class GridViewControl : XtraUserControl, IWorkspaceView
 {
@@ -29,6 +30,7 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
     public GridViewControl()
     {
         Dock = DockStyle.Fill;
+        Padding = new Padding(12);
 
         _grid = new GridControl { Dock = DockStyle.Fill };
         _gridView = new GridView(_grid);
@@ -37,20 +39,20 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
         _gridView.OptionsBehavior.Editable = false;
         _gridView.OptionsBehavior.ReadOnly = true;
         _gridView.OptionsView.ShowGroupPanel = false;
+        _gridView.OptionsView.ShowIndicator = false;
         _gridView.OptionsView.EnableAppearanceEvenRow = true;
         _gridView.OptionsSelection.EnableAppearanceFocusedCell = false;
-        _gridView.OptionsFind.AlwaysVisible = false;
-        _gridView.RowHeight = 30;
+        _gridView.RowHeight = 34;
 
-        _colTitle = CreateColumn(nameof(WorkspaceItemRow.Title), 200);
-        _colPreview = CreateColumn(nameof(WorkspaceItemRow.Preview), 260);
-        _colStatus = CreateColumn(nameof(WorkspaceItemRow.TaskStatusText), 95);
-        _colPriority = CreateColumn(nameof(WorkspaceItemRow.PriorityText), 85);
+        _colTitle = CreateColumn(nameof(WorkspaceItemRow.Title), 220);
+        _colPreview = CreateColumn(nameof(WorkspaceItemRow.Preview), 280);
+        _colStatus = CreateColumn(nameof(WorkspaceItemRow.TaskStatusText), 100);
+        _colPriority = CreateColumn(nameof(WorkspaceItemRow.PriorityText), 90);
         _colDueDate = CreateColumn(nameof(WorkspaceItemRow.DueDateUtc), 105);
         _colDueDate.DisplayFormat.FormatType = FormatType.DateTime;
         _colDueDate.DisplayFormat.FormatString = "yyyy-MM-dd";
 
-        _colFiles = CreateColumn(nameof(WorkspaceItemRow.FileBadge), 80);
+        _colFiles = CreateColumn(nameof(WorkspaceItemRow.FileBadge), 85);
         _colUpdated = CreateColumn(nameof(WorkspaceItemRow.UpdatedAtUtc), 130);
         _colUpdated.DisplayFormat.FormatType = FormatType.DateTime;
         _colUpdated.DisplayFormat.FormatString = "yyyy-MM-dd HH:mm";
@@ -110,6 +112,12 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
         }
     }
 
+    public void ApplyTheme(MicaThemeManager theme)
+    {
+        BackColor = theme.Current.Canvas;
+        theme.StyleGridView(_gridView);
+    }
+
     public void ApplyLocalization(ILocalizationService localization)
     {
         _colTitle.Caption = localization.GetString("Col.Title");
@@ -130,26 +138,30 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
 }
 
 /// <summary>
-/// Card/Kanban-style DevExpress TileView presentation for workspace items and tasks.
+/// Card/Kanban-style DevExpress TileView presentation styled with Crystal Charcoal tokens.
 /// </summary>
 public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
 {
     private readonly GridControl _grid;
     private readonly TileView _tileView;
+    private readonly TileViewItemElement _elTitle;
+    private readonly TileViewItemElement _elPreview;
+    private readonly TileViewItemElement _elMeta;
     private bool _suppressSelection;
 
     public BoardViewControl()
     {
         Dock = DockStyle.Fill;
+        Padding = new Padding(12);
 
         _grid = new GridControl { Dock = DockStyle.Fill };
         _tileView = new TileView(_grid);
         _grid.MainView = _tileView;
 
         _tileView.OptionsTiles.LayoutMode = TileViewLayoutMode.Kanban;
-        _tileView.OptionsTiles.ItemSize = new Size(250, 128);
+        _tileView.OptionsTiles.ItemSize = new Size(255, 130);
         _tileView.OptionsTiles.Padding = new Padding(12);
-        _tileView.OptionsTiles.IndentBetweenGroups = 14;
+        _tileView.OptionsTiles.IndentBetweenGroups = 16;
         _tileView.OptionsTiles.IndentBetweenItems = 10;
         _tileView.OptionsTiles.ShowGroupText = true;
         _tileView.OptionsKanban.GroupFooterButton.Visible = DefaultBoolean.False;
@@ -161,33 +173,33 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _tileView.Columns.AddRange([colGroup, colTitle, colPreview, colMeta]);
         _tileView.ColumnSet.GroupColumn = colGroup;
 
-        var elTitle = new TileViewItemElement
+        _elTitle = new TileViewItemElement
         {
             Column = colTitle,
             TextAlignment = TileItemContentAlignment.TopLeft
         };
-        elTitle.Appearance.Normal.Font = new Font("Segoe UI", 10.5f, FontStyle.Bold);
-        elTitle.Appearance.Normal.Options.UseFont = true;
+        _elTitle.Appearance.Normal.Font = new Font("Segoe UI Semibold", 10.5f);
+        _elTitle.Appearance.Normal.Options.UseFont = true;
 
-        var elPreview = new TileViewItemElement
+        _elPreview = new TileViewItemElement
         {
             Column = colPreview,
             TextAlignment = TileItemContentAlignment.MiddleLeft
         };
-        elPreview.Appearance.Normal.Font = new Font("Segoe UI", 8.75f);
-        elPreview.Appearance.Normal.Options.UseFont = true;
+        _elPreview.Appearance.Normal.Font = new Font("Segoe UI", 8.75f);
+        _elPreview.Appearance.Normal.Options.UseFont = true;
 
-        var elMeta = new TileViewItemElement
+        _elMeta = new TileViewItemElement
         {
             Column = colMeta,
             TextAlignment = TileItemContentAlignment.BottomRight
         };
-        elMeta.Appearance.Normal.Font = new Font("Segoe UI", 8f, FontStyle.Italic);
-        elMeta.Appearance.Normal.Options.UseFont = true;
+        _elMeta.Appearance.Normal.Font = new Font("Segoe UI", 8f);
+        _elMeta.Appearance.Normal.Options.UseFont = true;
 
-        _tileView.TileTemplate.Add(elTitle);
-        _tileView.TileTemplate.Add(elPreview);
-        _tileView.TileTemplate.Add(elMeta);
+        _tileView.TileTemplate.Add(_elTitle);
+        _tileView.TileTemplate.Add(_elPreview);
+        _tileView.TileTemplate.Add(_elMeta);
 
         _tileView.FocusedRowChanged += (_, _) =>
         {
@@ -240,6 +252,19 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         {
             _suppressSelection = false;
         }
+    }
+
+    public void ApplyTheme(MicaThemeManager theme)
+    {
+        var p = theme.Current;
+        BackColor = p.Canvas;
+        theme.StyleTileView(_tileView);
+        _elTitle.Appearance.Normal.ForeColor = p.Text;
+        _elTitle.Appearance.Normal.Options.UseForeColor = true;
+        _elPreview.Appearance.Normal.ForeColor = p.Muted;
+        _elPreview.Appearance.Normal.Options.UseForeColor = true;
+        _elMeta.Appearance.Normal.ForeColor = p.Accent;
+        _elMeta.Appearance.Normal.Options.UseForeColor = true;
     }
 
     public void ApplyLocalization(ILocalizationService localization)

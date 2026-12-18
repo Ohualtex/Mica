@@ -1,5 +1,6 @@
 using Mica.Domain.Contracts;
 using Mica.Domain.Entities;
+using Mica.WinForms.Infrastructure;
 
 namespace Mica.WinForms.Views;
 
@@ -65,6 +66,8 @@ public interface IWorkspaceView
     event EventHandler<Guid>? ItemActivated;
 
     void BindItems(IReadOnlyList<WorkspaceItemRow> rows, WorkspaceItem? selectedItem);
+
+    void ApplyTheme(MicaThemeManager theme);
 
     void ApplyLocalization(ILocalizationService localization);
 }
