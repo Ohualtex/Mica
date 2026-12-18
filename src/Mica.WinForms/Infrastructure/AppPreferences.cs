@@ -4,7 +4,17 @@ using Mica.Domain.Enums;
 namespace Mica.WinForms.Infrastructure;
 
 /// <summary>
-/// Persists non-sensitive user preferences (UI language, skin, AI provider metadata) locally.
+/// Controls whether Mica follows Windows Dark/Light mode or forces a specific Crystal Charcoal palette.
+/// </summary>
+public enum MicaThemeMode
+{
+    System = 0,
+    Dark = 1,
+    Light = 2
+}
+
+/// <summary>
+/// Persists non-sensitive user preferences (UI language, theme mode, AI provider metadata) locally.
 /// API keys are never stored here; they are encrypted separately via Windows DPAPI.
 /// </summary>
 public sealed class AppPreferences
@@ -13,7 +23,7 @@ public sealed class AppPreferences
 
     public string Language { get; set; } = "en";
 
-    public string ThemeSkin { get; set; } = "WXI";
+    public MicaThemeMode ThemeMode { get; set; } = MicaThemeMode.System;
 
     public AiProviderKind AiProvider { get; set; } = AiProviderKind.Gemini;
 

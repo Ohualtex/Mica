@@ -21,6 +21,7 @@ public sealed class WorkspaceShellContext : IDisposable
     private WorkspaceShellContext(
         MicaDbContext dbContext,
         AppPreferences preferences,
+        MicaThemeManager theme,
         ILocalizationService localization,
         ISpaceRepository spaces,
         IWorkspaceItemRepository items,
@@ -39,6 +40,7 @@ public sealed class WorkspaceShellContext : IDisposable
     {
         DbContext = dbContext;
         Preferences = preferences;
+        Theme = theme;
         Localization = localization;
         Spaces = spaces;
         Items = items;
@@ -58,6 +60,7 @@ public sealed class WorkspaceShellContext : IDisposable
 
     public MicaDbContext DbContext { get; }
     public AppPreferences Preferences { get; }
+    public MicaThemeManager Theme { get; }
     public ILocalizationService Localization { get; }
     public ISpaceRepository Spaces { get; }
     public IWorkspaceItemRepository Items { get; }
@@ -76,6 +79,7 @@ public sealed class WorkspaceShellContext : IDisposable
     public static WorkspaceShellContext CreateDefault()
     {
         var preferences = AppPreferences.Load();
+        var theme = new MicaThemeManager(preferences.ThemeMode);
         var dbPath = Path.Combine(AppPreferences.GetAppDataDirectory(), "mica.db");
         var dbOptions = MicaDatabaseBootstrapper.CreateSqliteOptions(dbPath);
         var dbContext = new MicaDbContext(dbOptions);
@@ -124,6 +128,7 @@ public sealed class WorkspaceShellContext : IDisposable
         return new WorkspaceShellContext(
             dbContext,
             preferences,
+            theme,
             localization,
             spaces,
             items,
@@ -154,6 +159,7 @@ public sealed class WorkspaceShellContext : IDisposable
 
     public void Dispose()
     {
+        Theme.Dispose();
         DbContext.Dispose();
         _httpClient.Dispose();
     }
