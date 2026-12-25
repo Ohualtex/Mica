@@ -12,7 +12,7 @@ using Mica.WinForms.Infrastructure;
 namespace Mica.WinForms.Controls;
 
 /// <summary>
-/// Collapsible right-hand inspector with spacious Crystal Charcoal cards, clickable item relations, file relinking, and BYOK AI.
+/// Collapsible right-hand inspector with spacious Crystal Charcoal cards, clickable item/space relations, file relinking, and BYOK AI.
 /// </summary>
 public sealed class ContextAndAiPanel : XtraUserControl
 {
@@ -26,7 +26,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         public override string ToString() => $"[{StatusLabel}] {Link.DisplayName} — {Link.OriginalPath}";
     }
 
-    private sealed record RelationDisplay(Guid TargetItemId, string Summary)
+    private sealed record RelationDisplay(Guid TargetId, string Summary)
     {
         public override string ToString() => Summary;
     }
@@ -40,6 +40,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
     private readonly Panel _cardSpaces;
     private readonly Panel _cardFiles;
     private readonly Panel _cardRelations;
+    private readonly Panel _cardSpaceRelations;
 
     private readonly LabelControl _lblSpacesCap;
     private readonly ListBoxControl _lstSpaces;
@@ -57,6 +58,10 @@ public sealed class ContextAndAiPanel : XtraUserControl
     private readonly LabelControl _lblRelationsCap;
     private readonly ListBoxControl _lstRelations;
     private readonly SimpleButton _btnAddRelation;
+
+    private readonly LabelControl _lblSpaceRelationsCap;
+    private readonly ListBoxControl _lstSpaceRelations;
+    private readonly SimpleButton _btnAddSpaceRelation;
 
     private readonly LabelControl _lblAiHint;
     private readonly SimpleButton _btnSummarize;
@@ -89,11 +94,11 @@ public sealed class ContextAndAiPanel : XtraUserControl
             Dock = DockStyle.Top,
             AutoSize = true,
             ColumnCount = 1,
-            RowCount = 3
+            RowCount = 4
         };
 
         _lblSpacesCap = CreateSectionHeader();
-        _lstSpaces = new ListBoxControl { Dock = DockStyle.Top, Height = 76 };
+        _lstSpaces = new ListBoxControl { Dock = DockStyle.Top, Height = 72 };
         _cmbAvailableSpaces = new ComboBoxEdit { Width = 140 };
         _cmbAvailableSpaces.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
         _btnAssignSpace = new SimpleButton { Size = new Size(96, 26) };
@@ -103,7 +108,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _cardSpaces = WrapCard(_lblSpacesCap, _lstSpaces, WrapRow(_cmbAvailableSpaces, _btnAssignSpace, _btnRemoveSpace));
 
         _lblFilesCap = CreateSectionHeader();
-        _lstFiles = new ListBoxControl { Dock = DockStyle.Top, Height = 92 };
+        _lstFiles = new ListBoxControl { Dock = DockStyle.Top, Height = 86 };
         _btnAttachFile = new SimpleButton { Size = new Size(88, 26) };
         _btnOpenFile = new SimpleButton { Size = new Size(56, 26) };
         _btnRelinkFile = new SimpleButton { Size = new Size(78, 26) };
@@ -115,21 +120,35 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _cardFiles = WrapCard(_lblFilesCap, _lstFiles, WrapRow(_btnAttachFile, _btnOpenFile, _btnRelinkFile, _btnVerifyLinks));
 
         _lblRelationsCap = CreateSectionHeader();
-        _lstRelations = new ListBoxControl { Dock = DockStyle.Top, Height = 92 };
+        _lstRelations = new ListBoxControl { Dock = DockStyle.Top, Height = 84 };
         _lstRelations.DoubleClick += (_, _) =>
         {
             if (_lstRelations.SelectedItem is RelationDisplay rel)
             {
-                ItemNavigationRequested?.Invoke(this, rel.TargetItemId);
+                ItemNavigationRequested?.Invoke(this, rel.TargetId);
             }
         };
         _btnAddRelation = new SimpleButton { Size = new Size(105, 26) };
         _btnAddRelation.Click += async (_, _) => await AddRelationAsync();
         _cardRelations = WrapCard(_lblRelationsCap, _lstRelations, WrapRow(_btnAddRelation));
 
+        _lblSpaceRelationsCap = CreateSectionHeader();
+        _lstSpaceRelations = new ListBoxControl { Dock = DockStyle.Top, Height = 74 };
+        _lstSpaceRelations.DoubleClick += (_, _) =>
+        {
+            if (_lstSpaceRelations.SelectedItem is RelationDisplay rel)
+            {
+                SpaceNavigationRequested?.Invoke(this, rel.TargetId);
+            }
+        };
+        _btnAddSpaceRelation = new SimpleButton { Size = new Size(135, 26) };
+        _btnAddSpaceRelation.Click += async (_, _) => await AddSpaceRelationAsync();
+        _cardSpaceRelations = WrapCard(_lblSpaceRelationsCap, _lstSpaceRelations, WrapRow(_btnAddSpaceRelation));
+
         ctxStack.Controls.Add(_cardSpaces, 0, 0);
         ctxStack.Controls.Add(_cardFiles, 0, 1);
         ctxStack.Controls.Add(_cardRelations, 0, 2);
+        ctxStack.Controls.Add(_cardSpaceRelations, 0, 3);
         ctxScroll.Controls.Add(ctxStack);
         _tabContext.Controls.Add(ctxScroll);
 
@@ -188,8 +207,8 @@ public sealed class ContextAndAiPanel : XtraUserControl
     }
 
     public event EventHandler? WorkspaceMutated;
-
     public event EventHandler<Guid>? ItemNavigationRequested;
+    public event EventHandler<Guid>? SpaceNavigationRequested;
 
     public void ApplyTheme(MicaThemeManager theme)
     {
@@ -199,12 +218,12 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _tabAi.BackColor = p.Sidebar;
         _tabLogs.BackColor = p.Sidebar;
 
-        foreach (var card in new[] { _cardSpaces, _cardFiles, _cardRelations })
+        foreach (var card in new[] { _cardSpaces, _cardFiles, _cardRelations, _cardSpaceRelations })
         {
             card.BackColor = p.Canvas;
         }
 
-        foreach (var lbl in new[] { _lblSpacesCap, _lblFilesCap, _lblRelationsCap, _lblAiHint })
+        foreach (var lbl in new[] { _lblSpacesCap, _lblFilesCap, _lblRelationsCap, _lblSpaceRelationsCap, _lblAiHint })
         {
             lbl.Appearance.ForeColor = p.Muted;
             lbl.Appearance.Options.UseForeColor = true;
@@ -213,17 +232,19 @@ public sealed class ContextAndAiPanel : XtraUserControl
         theme.StyleListBox(_lstSpaces, p.Canvas);
         theme.StyleListBox(_lstFiles, p.Canvas);
         theme.StyleListBox(_lstRelations, p.Canvas);
+        theme.StyleListBox(_lstSpaceRelations, p.Canvas);
         theme.StyleListBox(_lstActivityLogs, p.Sidebar);
         theme.StyleListBox(_chkSuggestedTags, p.Canvas);
 
+        theme.StyleComboBox(_cmbAvailableSpaces, p.Card);
         theme.StyleTextEdit(_txtAskPrompt, p.Canvas);
         theme.StyleMemoEdit(_memoAiOutput, p.Canvas);
 
         foreach (var btn in new[]
                  {
                      _btnAssignSpace, _btnRemoveSpace, _btnAttachFile, _btnOpenFile,
-                     _btnRelinkFile, _btnVerifyLinks, _btnAddRelation, _btnSummarize,
-                     _btnSuggestTags, _btnAskWorkspace
+                     _btnRelinkFile, _btnVerifyLinks, _btnAddRelation, _btnAddSpaceRelation,
+                     _btnSummarize, _btnSuggestTags, _btnAskWorkspace
                  })
         {
             theme.StyleFlatButton(btn);
@@ -238,6 +259,8 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _activeSpaceId = activeSpaceId;
 
         var allSpaces = await _context.Spaces.ListAllAsync();
+        var spaceMap = allSpaces.ToDictionary(s => s.Id, s => s.Name);
+
         _cmbAvailableSpaces.Properties.Items.Clear();
         foreach (var s in allSpaces.OrderBy(x => x.Name))
         {
@@ -252,6 +275,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _lstSpaces.Items.Clear();
         _lstFiles.Items.Clear();
         _lstRelations.Items.Clear();
+        _lstSpaceRelations.Items.Clear();
 
         if (selectedItem is not null)
         {
@@ -279,6 +303,20 @@ public sealed class ContextAndAiPanel : XtraUserControl
             }
         }
 
+        _cardSpaceRelations.Visible = activeSpaceId.HasValue;
+        if (activeSpaceId.HasValue)
+        {
+            var spaceRelations = await _context.Relations.GetSpaceRelationsAsync(activeSpaceId.Value);
+            foreach (var sr in spaceRelations)
+            {
+                var isOutgoing = sr.SourceSpaceId == activeSpaceId.Value;
+                var otherId = isOutgoing ? sr.TargetSpaceId : sr.SourceSpaceId;
+                var otherName = spaceMap.GetValueOrDefault(otherId, otherId.ToString());
+                var arrow = isOutgoing ? "->" : "<-";
+                _lstSpaceRelations.Items.Add(new RelationDisplay(otherId, $"{arrow} [{sr.RelationLabel}] {otherName}"));
+            }
+        }
+
         var logs = await _context.Logs.GetRecentAsync(40);
         _lstActivityLogs.Items.Clear();
         foreach (var log in logs)
@@ -293,6 +331,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _btnAddRelation.Enabled = hasItem;
         _btnSummarize.Enabled = hasItem;
         _btnSuggestTags.Enabled = hasItem;
+        _btnAddSpaceRelation.Enabled = activeSpaceId.HasValue;
     }
 
     public void ApplyLocalization(ILocalizationService loc)
@@ -313,6 +352,9 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
         _lblRelationsCap.Text = loc.GetString("Panel.RelationsSection");
         _btnAddRelation.Text = loc.GetString("Panel.AddRelation");
+
+        _lblSpaceRelationsCap.Text = loc.GetString("Panel.SpaceRelationsSection");
+        _btnAddSpaceRelation.Text = loc.GetString("Action.LinkRelatedSpace");
 
         _lblAiHint.Text = loc.GetString("Ai.NoKeyHint");
         _btnSummarize.Text = loc.GetString("Ai.Summarize");
@@ -464,14 +506,23 @@ public sealed class ContextAndAiPanel : XtraUserControl
         }
 
         var allItems = await _context.Items.ListAllAsync();
-        var candidates = allItems.Where(i => i.Id != _selectedItem.Id).OrderBy(i => i.Title).ToList();
+        var candidates = allItems
+            .Where(i => i.Id != _selectedItem.Id)
+            .OrderBy(i => i.Title)
+            .Select(i => (i.Id, i.Title))
+            .ToList();
         if (candidates.Count == 0)
         {
             MicaDialogs.ShowInfo(this, _context.Localization.GetString("Panel.AddRelation"), "Create another item first to link.");
             return;
         }
 
-        using var dlg = new LinkRelationDialog(candidates, _context.Localization);
+        using var dlg = new LinkRelationDialog(
+            candidates,
+            _context.Localization.GetString("RelationDialog.Title"),
+            _context.Localization.GetString("RelationDialog.Target"),
+            _context.Localization,
+            _context.Theme);
         if (dlg.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -479,7 +530,48 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
         try
         {
-            await _context.ItemService.AddRelationAsync(_selectedItem.Id, dlg.TargetItemId, dlg.RelationLabel);
+            await _context.ItemService.AddRelationAsync(_selectedItem.Id, dlg.TargetId, dlg.RelationLabel);
+            WorkspaceMutated?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowWarning(this, Text, ex.Message);
+        }
+    }
+
+    private async Task AddSpaceRelationAsync()
+    {
+        if (!_activeSpaceId.HasValue)
+        {
+            return;
+        }
+
+        var allSpaces = await _context.Spaces.ListAllAsync();
+        var candidates = allSpaces
+            .Where(s => s.Id != _activeSpaceId.Value)
+            .OrderBy(s => s.Name)
+            .Select(s => (s.Id, s.Name))
+            .ToList();
+        if (candidates.Count == 0)
+        {
+            MicaDialogs.ShowInfo(this, _context.Localization.GetString("Action.LinkRelatedSpace"), "Create another space first to link.");
+            return;
+        }
+
+        using var dlg = new LinkRelationDialog(
+            candidates,
+            _context.Localization.GetString("SpaceRelationDialog.Title"),
+            _context.Localization.GetString("SpaceRelationDialog.Target"),
+            _context.Localization,
+            _context.Theme);
+        if (dlg.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        try
+        {
+            await _context.SpaceService.AddSemanticRelationAsync(_activeSpaceId.Value, dlg.TargetId, dlg.RelationLabel);
             WorkspaceMutated?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
