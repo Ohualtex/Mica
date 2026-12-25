@@ -1,13 +1,15 @@
 using System.Drawing;
 using DevExpress.XtraEditors;
+using DevExpress.XtraEditors.Controls;
 using Mica.Domain.Contracts;
 using Mica.Domain.Entities;
 using Mica.Domain.Enums;
+using Mica.WinForms.Infrastructure;
 
 namespace Mica.WinForms.Dialogs;
 
 /// <summary>
-/// Clean DevExpress dialog for creating or renaming a Space.
+/// Clean DevExpress dialog for creating or renaming a Space, styled in Crystal Charcoal.
 /// </summary>
 public sealed class SpaceEditDialog : XtraForm
 {
@@ -16,23 +18,29 @@ public sealed class SpaceEditDialog : XtraForm
 
     public SpaceEditDialog(
         ILocalizationService loc,
+        MicaThemeManager theme,
         string? initialName = null,
         string? initialDescription = null,
         bool isRename = false)
     {
+        var p = theme.Current;
         Text = loc.GetString(isRename ? "SpaceDialog.RenameTitle" : "SpaceDialog.NewTitle");
+        Icon = WorkspaceShellContext.LoadAppIcon();
+        BackColor = p.Sidebar;
+        ForeColor = p.Text;
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
-        ClientSize = new Size(420, 225);
+        ClientSize = new Size(430, 240);
 
         var layout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(14),
+            Padding = new Padding(18),
             ColumnCount = 1,
-            RowCount = 5
+            RowCount = 5,
+            BackColor = p.Sidebar
         };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -40,11 +48,13 @@ public sealed class SpaceEditDialog : XtraForm
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        var lblName = new LabelControl { Text = loc.GetString("SpaceDialog.Name") };
-        _txtName = new TextEdit { Dock = DockStyle.Fill, Text = initialName ?? string.Empty, Margin = new Padding(0, 4, 0, 10) };
+        var lblName = CreateMutedLabel(loc.GetString("SpaceDialog.Name"), p.Muted);
+        _txtName = new TextEdit { Dock = DockStyle.Fill, Text = initialName ?? string.Empty, Margin = new Padding(0, 4, 0, 12) };
+        theme.StyleTextEdit(_txtName, p.Card);
 
-        var lblDesc = new LabelControl { Text = loc.GetString("SpaceDialog.Description") };
-        _txtDescription = new MemoEdit { Dock = DockStyle.Fill, Text = initialDescription ?? string.Empty, Margin = new Padding(0, 4, 0, 10) };
+        var lblDesc = CreateMutedLabel(loc.GetString("SpaceDialog.Description"), p.Muted);
+        _txtDescription = new MemoEdit { Dock = DockStyle.Fill, Text = initialDescription ?? string.Empty, Margin = new Padding(0, 4, 0, 12) };
+        theme.StyleMemoEdit(_txtDescription, p.Card);
 
         var buttons = new FlowLayoutPanel
         {
@@ -52,8 +62,10 @@ public sealed class SpaceEditDialog : XtraForm
             AutoSize = true,
             FlowDirection = FlowDirection.RightToLeft
         };
-        var btnOk = new SimpleButton { Text = loc.GetString("Action.Confirm"), Size = new Size(95, 30) };
-        var btnCancel = new SimpleButton { Text = loc.GetString("Action.Cancel"), Size = new Size(95, 30), DialogResult = DialogResult.Cancel };
+        var btnOk = new SimpleButton { Text = loc.GetString("Action.Confirm"), Size = new Size(100, 32) };
+        var btnCancel = new SimpleButton { Text = loc.GetString("Action.Cancel"), Size = new Size(95, 32), DialogResult = DialogResult.Cancel };
+        theme.StyleFlatButton(btnOk, accent: true);
+        theme.StyleFlatButton(btnCancel);
 
         btnOk.Click += (_, _) =>
         {
@@ -84,6 +96,14 @@ public sealed class SpaceEditDialog : XtraForm
     public string SpaceName => _txtName.Text.Trim();
 
     public string? SpaceDescription => string.IsNullOrWhiteSpace(_txtDescription.Text) ? null : _txtDescription.Text.Trim();
+
+    private static LabelControl CreateMutedLabel(string text, Color foreColor)
+    {
+        var lbl = new LabelControl { Text = text };
+        lbl.Appearance.ForeColor = foreColor;
+        lbl.Appearance.Options.UseForeColor = true;
+        return lbl;
+    }
 }
 
 /// <summary>
@@ -111,23 +131,29 @@ public sealed class DeleteSpaceDialog : XtraForm
     public DeleteSpaceDialog(
         SpaceDeletePreview preview,
         IReadOnlyList<Space> candidateTargetSpaces,
-        ILocalizationService loc)
+        ILocalizationService loc,
+        MicaThemeManager theme)
     {
         _preview = preview;
+        var p = theme.Current;
 
         Text = loc.GetString("DeleteSpace.Title");
+        Icon = WorkspaceShellContext.LoadAppIcon();
+        BackColor = p.Sidebar;
+        ForeColor = p.Text;
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
-        ClientSize = new Size(540, 430);
+        ClientSize = new Size(560, 460);
 
         var root = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(16),
+            Padding = new Padding(20),
             ColumnCount = 1,
-            RowCount = 9
+            RowCount = 9,
+            BackColor = p.Sidebar
         };
 
         var lblHeader = new LabelControl
@@ -136,24 +162,35 @@ public sealed class DeleteSpaceDialog : XtraForm
             Dock = DockStyle.Fill,
             Text = $"{preview.SpaceName} — {loc.GetString("DeleteSpace.Warning")}"
         };
-        lblHeader.Appearance.Font = new Font("Segoe UI Semibold", 10f);
+        lblHeader.Appearance.Font = new Font("Segoe UI Semibold", 10.5f);
+        lblHeader.Appearance.ForeColor = p.Text;
+        lblHeader.Appearance.Options.UseForeColor = true;
 
+        var impactCard = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = p.Canvas,
+            Padding = new Padding(12),
+            Margin = new Padding(0, 8, 0, 10)
+        };
         var lblSummary = new LabelControl
         {
             AutoSizeMode = LabelAutoSizeMode.Vertical,
             Dock = DockStyle.Fill,
-            Padding = new Padding(0, 4, 0, 8),
-            Text = $"• Direct child spaces: {preview.DirectChildSpaces.Count}\n" +
+            Text = $"• Direct child spaces to inherit: {preview.DirectChildSpaces.Count}\n" +
                    $"• Solely owned items: {preview.SolelyOwnedItems.Count}\n" +
                    $"• Multi-space shared items (other memberships preserved): {preview.SharedItems.Count}\n" +
                    $"• Semantic space links to remove: {preview.SemanticRelations.Count}"
         };
+        lblSummary.Appearance.ForeColor = p.Text;
+        lblSummary.Appearance.Options.UseForeColor = true;
+        impactCard.Controls.Add(lblSummary);
 
         var rootChoice = new SpaceChoice(null, loc.GetString("DeleteSpace.RootOption"));
         var targetChoices = new List<SpaceChoice> { rootChoice };
         targetChoices.AddRange(candidateTargetSpaces.Select(s => new SpaceChoice(s.Id, s.Name)));
 
-        _cmbChildrenTarget = CreateReadOnlyCombo(targetChoices);
+        _cmbChildrenTarget = CreateReadOnlyCombo(targetChoices, theme);
         _cmbChildrenTarget.SelectedItem = targetChoices.FirstOrDefault(c => c.Id == preview.DefaultTargetParentId) ?? rootChoice;
 
         var orphanActions = new[]
@@ -162,11 +199,11 @@ public sealed class DeleteSpaceDialog : XtraForm
             new EnumChoice<OrphanItemAction>(OrphanItemAction.MoveToTargetSpace, loc.GetString("DeleteSpace.OrphanMove")),
             new EnumChoice<OrphanItemAction>(OrphanItemAction.MoveToTrash, loc.GetString("DeleteSpace.OrphanTrash"))
         };
-        _cmbOrphanAction = CreateReadOnlyCombo(orphanActions);
+        _cmbOrphanAction = CreateReadOnlyCombo(orphanActions, theme);
         _cmbOrphanAction.SelectedIndex = 0;
 
         var spaceOnlyChoices = candidateTargetSpaces.Select(s => new SpaceChoice(s.Id, s.Name)).ToList();
-        _cmbOrphanTarget = CreateReadOnlyCombo(spaceOnlyChoices);
+        _cmbOrphanTarget = CreateReadOnlyCombo(spaceOnlyChoices, theme);
         _cmbOrphanTarget.SelectedIndex = spaceOnlyChoices.Count > 0 ? 0 : -1;
         _cmbOrphanTarget.Enabled = false;
         _cmbOrphanAction.SelectedIndexChanged += (_, _) =>
@@ -180,10 +217,10 @@ public sealed class DeleteSpaceDialog : XtraForm
             new EnumChoice<SharedItemAction>(SharedItemAction.UnlinkFromDeletedSpace, loc.GetString("DeleteSpace.SharedUnlink")),
             new EnumChoice<SharedItemAction>(SharedItemAction.ReassignToTargetSpace, loc.GetString("DeleteSpace.SharedReassign"))
         };
-        _cmbSharedAction = CreateReadOnlyCombo(sharedActions);
+        _cmbSharedAction = CreateReadOnlyCombo(sharedActions, theme);
         _cmbSharedAction.SelectedIndex = 0;
 
-        _cmbSharedTarget = CreateReadOnlyCombo(spaceOnlyChoices);
+        _cmbSharedTarget = CreateReadOnlyCombo(spaceOnlyChoices, theme);
         _cmbSharedTarget.SelectedIndex = spaceOnlyChoices.Count > 0 ? 0 : -1;
         _cmbSharedTarget.Enabled = false;
         _cmbSharedAction.SelectedIndexChanged += (_, _) =>
@@ -197,10 +234,12 @@ public sealed class DeleteSpaceDialog : XtraForm
             Dock = DockStyle.Fill,
             AutoSize = true,
             FlowDirection = FlowDirection.RightToLeft,
-            Padding = new Padding(0, 10, 0, 0)
+            Padding = new Padding(0, 12, 0, 0)
         };
-        var btnConfirm = new SimpleButton { Text = loc.GetString("Action.Confirm"), Size = new Size(110, 32) };
+        var btnConfirm = new SimpleButton { Text = loc.GetString("Action.Confirm"), Size = new Size(125, 32) };
         var btnCancel = new SimpleButton { Text = loc.GetString("Action.Cancel"), Size = new Size(100, 32), DialogResult = DialogResult.Cancel };
+        theme.StyleDangerButton(btnConfirm);
+        theme.StyleFlatButton(btnCancel);
         btnConfirm.Click += (_, _) =>
         {
             var orphanAct = (_cmbOrphanAction.SelectedItem as EnumChoice<OrphanItemAction>)!.Value;
@@ -225,12 +264,12 @@ public sealed class DeleteSpaceDialog : XtraForm
         buttons.Controls.Add(btnCancel);
 
         root.Controls.Add(lblHeader, 0, 0);
-        root.Controls.Add(lblSummary, 0, 1);
-        root.Controls.Add(new LabelControl { Text = loc.GetString("DeleteSpace.ChildrenTarget"), Margin = new Padding(0, 6, 0, 2) }, 0, 2);
+        root.Controls.Add(impactCard, 0, 1);
+        root.Controls.Add(CreateFieldLabel(loc.GetString("DeleteSpace.ChildrenTarget"), p.Muted, 4), 0, 2);
         root.Controls.Add(_cmbChildrenTarget, 0, 3);
-        root.Controls.Add(new LabelControl { Text = loc.GetString("DeleteSpace.OrphanRule"), Margin = new Padding(0, 8, 0, 2) }, 0, 4);
+        root.Controls.Add(CreateFieldLabel(loc.GetString("DeleteSpace.OrphanRule"), p.Muted, 8), 0, 4);
         root.Controls.Add(BuildTwoColRow(_cmbOrphanAction, _cmbOrphanTarget), 0, 5);
-        root.Controls.Add(new LabelControl { Text = loc.GetString("DeleteSpace.SharedRule"), Margin = new Padding(0, 8, 0, 2) }, 0, 6);
+        root.Controls.Add(CreateFieldLabel(loc.GetString("DeleteSpace.SharedRule"), p.Muted, 8), 0, 6);
         root.Controls.Add(BuildTwoColRow(_cmbSharedAction, _cmbSharedTarget), 0, 7);
         root.Controls.Add(buttons, 0, 8);
 
@@ -244,7 +283,7 @@ public sealed class DeleteSpaceDialog : XtraForm
         var childTarget = (_cmbChildrenTarget.SelectedItem as SpaceChoice)?.Id;
         var orphanAction = (_cmbOrphanAction.SelectedItem as EnumChoice<OrphanItemAction>)!.Value;
         var orphanTarget = (_cmbOrphanTarget.SelectedItem as SpaceChoice)?.Id;
-        var sharedAction = (_cmbSharedAction.SelectedItem as SharedItemAction?) ?? (_cmbSharedAction.SelectedItem as EnumChoice<SharedItemAction>)!.Value;
+        var sharedAction = (_cmbSharedAction.SelectedItem as EnumChoice<SharedItemAction>)!.Value;
         var sharedTarget = (_cmbSharedTarget.SelectedItem as SpaceChoice)?.Id;
 
         return new SpaceDeletePlan(
@@ -256,10 +295,19 @@ public sealed class DeleteSpaceDialog : XtraForm
             sharedAction == SharedItemAction.ReassignToTargetSpace ? sharedTarget : null);
     }
 
-    private static ComboBoxEdit CreateReadOnlyCombo<T>(IEnumerable<T> items)
+    private static LabelControl CreateFieldLabel(string text, Color foreColor, int topPad)
+    {
+        var lbl = new LabelControl { Text = text, Margin = new Padding(0, topPad, 0, 3) };
+        lbl.Appearance.ForeColor = foreColor;
+        lbl.Appearance.Options.UseForeColor = true;
+        return lbl;
+    }
+
+    private static ComboBoxEdit CreateReadOnlyCombo<T>(IEnumerable<T> items, MicaThemeManager theme)
     {
         var combo = new ComboBoxEdit { Dock = DockStyle.Fill };
-        combo.Properties.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor;
+        combo.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
+        theme.StyleComboBox(combo);
         foreach (var item in items)
         {
             combo.Properties.Items.Add(item!);
@@ -280,33 +328,43 @@ public sealed class DeleteSpaceDialog : XtraForm
 }
 
 /// <summary>
-/// Dialog for linking two workspace items with a named semantic relation.
+/// Generic Crystal Charcoal dialog for linking two items or two spaces with a semantic relation label.
 /// </summary>
 public sealed class LinkRelationDialog : XtraForm
 {
-    private sealed record ItemChoice(Guid Id, string Title)
+    private sealed record TargetChoice(Guid Id, string Name)
     {
-        public override string ToString() => Title;
+        public override string ToString() => Name;
     }
 
     private readonly ComboBoxEdit _cmbTarget;
     private readonly TextEdit _txtLabel;
 
-    public LinkRelationDialog(IReadOnlyList<WorkspaceItem> candidates, ILocalizationService loc)
+    public LinkRelationDialog(
+        IReadOnlyList<(Guid Id, string Name)> candidates,
+        string dialogTitle,
+        string targetCaption,
+        ILocalizationService loc,
+        MicaThemeManager theme)
     {
-        Text = loc.GetString("RelationDialog.Title");
+        var p = theme.Current;
+        Text = dialogTitle;
+        Icon = WorkspaceShellContext.LoadAppIcon();
+        BackColor = p.Sidebar;
+        ForeColor = p.Text;
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
-        ClientSize = new Size(420, 200);
+        ClientSize = new Size(430, 215);
 
-        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(14), ColumnCount = 1, RowCount = 5 };
+        var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, RowCount = 5, BackColor = p.Sidebar };
         _cmbTarget = new ComboBoxEdit { Dock = DockStyle.Fill };
-        _cmbTarget.Properties.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor;
-        foreach (var item in candidates)
+        _cmbTarget.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
+        theme.StyleComboBox(_cmbTarget);
+        foreach (var (id, name) in candidates)
         {
-            _cmbTarget.Properties.Items.Add(new ItemChoice(item.Id, item.Title));
+            _cmbTarget.Properties.Items.Add(new TargetChoice(id, name));
         }
 
         if (_cmbTarget.Properties.Items.Count > 0)
@@ -315,15 +373,19 @@ public sealed class LinkRelationDialog : XtraForm
         }
 
         _txtLabel = new TextEdit { Dock = DockStyle.Fill, Text = "related" };
+        theme.StyleTextEdit(_txtLabel, p.Card);
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 10, 0, 0) };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 12, 0, 0) };
         var btnOk = new SimpleButton { Text = loc.GetString("Action.Confirm"), Size = new Size(95, 30) };
         var btnCancel = new SimpleButton { Text = loc.GetString("Action.Cancel"), Size = new Size(95, 30), DialogResult = DialogResult.Cancel };
+        theme.StyleFlatButton(btnOk, accent: true);
+        theme.StyleFlatButton(btnCancel);
+
         btnOk.Click += (_, _) =>
         {
-            if (_cmbTarget.SelectedItem is not ItemChoice || string.IsNullOrWhiteSpace(_txtLabel.Text))
+            if (_cmbTarget.SelectedItem is not TargetChoice || string.IsNullOrWhiteSpace(_txtLabel.Text))
             {
-                XtraMessageBox.Show(this, "Select a target item and enter a relation label.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                XtraMessageBox.Show(this, "Select a target and enter a relation label.", Text, MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -333,9 +395,17 @@ public sealed class LinkRelationDialog : XtraForm
         buttons.Controls.Add(btnOk);
         buttons.Controls.Add(btnCancel);
 
-        layout.Controls.Add(new LabelControl { Text = loc.GetString("RelationDialog.Target") }, 0, 0);
+        var lblTarget = new LabelControl { Text = targetCaption };
+        lblTarget.Appearance.ForeColor = p.Muted;
+        lblTarget.Appearance.Options.UseForeColor = true;
+
+        var lblRel = new LabelControl { Text = loc.GetString("RelationDialog.Label"), Margin = new Padding(0, 10, 0, 3) };
+        lblRel.Appearance.ForeColor = p.Muted;
+        lblRel.Appearance.Options.UseForeColor = true;
+
+        layout.Controls.Add(lblTarget, 0, 0);
         layout.Controls.Add(_cmbTarget, 0, 1);
-        layout.Controls.Add(new LabelControl { Text = loc.GetString("RelationDialog.Label"), Margin = new Padding(0, 8, 0, 2) }, 0, 2);
+        layout.Controls.Add(lblRel, 0, 2);
         layout.Controls.Add(_txtLabel, 0, 3);
         layout.Controls.Add(buttons, 0, 4);
 
@@ -344,7 +414,7 @@ public sealed class LinkRelationDialog : XtraForm
         CancelButton = btnCancel;
     }
 
-    public Guid TargetItemId => (_cmbTarget.SelectedItem as ItemChoice)!.Id;
+    public Guid TargetId => (_cmbTarget.SelectedItem as TargetChoice)!.Id;
 
     public string RelationLabel => _txtLabel.Text.Trim();
 }

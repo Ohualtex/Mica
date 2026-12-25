@@ -57,7 +57,7 @@ public sealed class SettingsDialog : XtraForm
         _cmbLanguage = CreateCombo([
             new LanguageOption("en", "English"),
             new LanguageOption("tr", "Türkçe")
-        ]);
+        ], context.Theme);
         _cmbLanguage.SelectedItem = _cmbLanguage.Properties.Items.Cast<LanguageOption>()
             .FirstOrDefault(o => string.Equals(o.Code, context.Preferences.Language, StringComparison.OrdinalIgnoreCase));
 
@@ -65,11 +65,11 @@ public sealed class SettingsDialog : XtraForm
             new ThemeOption(MicaThemeMode.System, loc.GetString("Settings.ThemeSystem")),
             new ThemeOption(MicaThemeMode.Dark, loc.GetString("Settings.ThemeDark")),
             new ThemeOption(MicaThemeMode.Light, loc.GetString("Settings.ThemeLight"))
-        ]);
+        ], context.Theme);
         _cmbTheme.SelectedItem = _cmbTheme.Properties.Items.Cast<ThemeOption>()
             .FirstOrDefault(o => o.Mode == context.Preferences.ThemeMode);
 
-        _cmbProvider = CreateCombo([AiProviderKind.Gemini, AiProviderKind.OpenAiCompatible]);
+        _cmbProvider = CreateCombo([AiProviderKind.Gemini, AiProviderKind.OpenAiCompatible], context.Theme);
         _cmbProvider.SelectedItem = context.Preferences.AiProvider;
 
         _txtModel = new TextEdit { Dock = DockStyle.Fill, Text = context.Preferences.AiModel };
@@ -192,10 +192,11 @@ public sealed class SettingsDialog : XtraForm
         return lbl;
     }
 
-    private static ComboBoxEdit CreateCombo<T>(IEnumerable<T> items)
+    private static ComboBoxEdit CreateCombo<T>(IEnumerable<T> items, MicaThemeManager theme)
     {
         var combo = new ComboBoxEdit { Dock = DockStyle.Fill };
         combo.Properties.TextEditStyle = DevExpress.XtraEditors.Controls.TextEditStyles.DisableTextEditor;
+        theme.StyleComboBox(combo);
         foreach (var item in items)
         {
             combo.Properties.Items.Add(item!);
