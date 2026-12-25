@@ -169,6 +169,50 @@ public sealed class MicaThemeManager : IDisposable
         button.AppearancePressed.Options.UseForeColor = true;
     }
 
+    public void StyleDangerButton(SimpleButton button)
+    {
+        var p = Current;
+        button.LookAndFeel.UseDefaultLookAndFeel = false;
+        button.LookAndFeel.Style = LookAndFeelStyle.Flat;
+        button.ButtonStyle = BorderStyles.NoBorder;
+        button.AllowFocus = false;
+
+        button.Appearance.BackColor = p.Danger;
+        button.Appearance.ForeColor = p.AccentText;
+        button.Appearance.Options.UseBackColor = true;
+        button.Appearance.Options.UseForeColor = true;
+
+        button.AppearanceHovered.BackColor = p.Danger;
+        button.AppearanceHovered.ForeColor = p.AccentText;
+        button.AppearanceHovered.Options.UseBackColor = true;
+        button.AppearanceHovered.Options.UseForeColor = true;
+    }
+
+    public void StyleComboBox(ComboBoxEdit combo, Color? backColor = null)
+    {
+        StyleTextEdit(combo, backColor ?? Current.Card);
+        combo.Properties.AppearanceDropDown.BackColor = Current.Sidebar;
+        combo.Properties.AppearanceDropDown.ForeColor = Current.Text;
+        combo.Properties.AppearanceDropDown.Options.UseBackColor = true;
+        combo.Properties.AppearanceDropDown.Options.UseForeColor = true;
+    }
+
+    public void StyleDateEdit(DateEdit dateEdit, Color? backColor = null)
+    {
+        StyleTextEdit(dateEdit, backColor ?? Current.Card);
+        dateEdit.Properties.AppearanceDropDown.BackColor = Current.Sidebar;
+        dateEdit.Properties.AppearanceDropDown.ForeColor = Current.Text;
+        dateEdit.Properties.AppearanceDropDown.Options.UseBackColor = true;
+        dateEdit.Properties.AppearanceDropDown.Options.UseForeColor = true;
+    }
+
+    public void StyleToggleSwitch(ToggleSwitch toggle)
+    {
+        var p = Current;
+        toggle.Properties.Appearance.ForeColor = p.Muted;
+        toggle.Properties.Appearance.Options.UseForeColor = true;
+    }
+
     public void StyleTextEdit(TextEdit edit, Color? backColor = null)
     {
         var p = Current;

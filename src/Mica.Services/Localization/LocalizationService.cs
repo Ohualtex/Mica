@@ -108,7 +108,20 @@ public sealed class LocalizationService : ILocalizationService
             ["DeleteSpace.SharedReassign"] = "Keep other memberships and reassign this link to target space",
             ["RelationDialog.Title"] = "Create Semantic Relation",
             ["RelationDialog.Target"] = "Target Item",
-            ["RelationDialog.Label"] = "Relation Label (e.g., reference, depends on, follow-up)"
+            ["RelationDialog.Label"] = "Relation Label (e.g., reference, depends on, follow-up)",
+            ["SpaceRelationDialog.Title"] = "Link Related Space",
+            ["SpaceRelationDialog.Target"] = "Target Space",
+            ["Panel.SpaceRelationsSection"] = "Related Spaces",
+            ["Action.LinkRelatedSpace"] = "Link Related Space",
+            ["Action.MoveToRoot"] = "Move to Top Level",
+            ["Editor.ModeEdit"] = "Edit",
+            ["Editor.ModeSplit"] = "Split",
+            ["Editor.ModePreview"] = "Preview",
+            ["Editor.FocusMode"] = "Focus",
+            ["Editor.AutoSaved"] = "Auto-saved",
+            ["Editor.Saving"] = "Saving...",
+            ["Editor.Unsaved"] = "Unsaved",
+            ["Editor.DetachedBanner"] = "Physical file missing on disk. Your notes and relations are preserved."
         },
         ["tr"] = new(StringComparer.Ordinal)
         {
@@ -207,7 +220,20 @@ public sealed class LocalizationService : ILocalizationService
             ["DeleteSpace.SharedReassign"] = "Diğer üyelikleri koru ve bu bağı hedef alana aktar",
             ["RelationDialog.Title"] = "Anlamsal İlişki Kur",
             ["RelationDialog.Target"] = "Hedef Öğe",
-            ["RelationDialog.Label"] = "İlişki Etiketi (örn. referans, devamı, ilgili)"
+            ["RelationDialog.Label"] = "İlişki Etiketi (örn. referans, devamı, ilgili)",
+            ["SpaceRelationDialog.Title"] = "İlişkili Alan Bağla",
+            ["SpaceRelationDialog.Target"] = "Hedef Alan",
+            ["Panel.SpaceRelationsSection"] = "İlişkili Alanlar",
+            ["Action.LinkRelatedSpace"] = "İlişkili Alan Bağla",
+            ["Action.MoveToRoot"] = "En Üst Düzeye Taşı",
+            ["Editor.ModeEdit"] = "Yaz",
+            ["Editor.ModeSplit"] = "Bölünmüş",
+            ["Editor.ModePreview"] = "Önizleme",
+            ["Editor.FocusMode"] = "Odak",
+            ["Editor.AutoSaved"] = "Otomatik kaydedildi",
+            ["Editor.Saving"] = "Kaydediliyor...",
+            ["Editor.Unsaved"] = "Kaydedilmedi",
+            ["Editor.DetachedBanner"] = "Diskteki dosya bulunamadı. Notların ve ilişkilerin güvenle korundu."
         }
     };
 
