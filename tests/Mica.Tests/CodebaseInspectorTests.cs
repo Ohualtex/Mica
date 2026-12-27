@@ -58,6 +58,11 @@ public sealed class CodebaseInspectorTests
             Assert.Equal(2, csPreview.TotalLineCount);
             Assert.False(csPreview.IsBinary);
             Assert.True(binPreview.IsBinary);
+
+            var symbols = inspector.ExtractSymbols(csPreview);
+            Assert.Single(symbols);
+            Assert.Equal("class", symbols[0].Kind);
+            Assert.Equal("Foo", symbols[0].Name);
         }
         finally
         {

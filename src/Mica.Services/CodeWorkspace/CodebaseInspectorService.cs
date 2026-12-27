@@ -33,6 +33,11 @@ public sealed record CodePreviewResult(
 public sealed record WikiLinkMatch(string TargetTitle, string? Alias);
 
 /// <summary>
+/// Represents an extracted code declaration symbol (class, interface, record, method/function) for fast codebase navigation.
+/// </summary>
+public sealed record CodeSymbolEntry(string Kind, string Name, int LineNumber);
+
+/// <summary>
 /// Read-only codebase explorer, lightweight previewer, wiki-link parser, and VS Code bridge.
 /// </summary>
 public sealed partial class CodebaseInspectorService
@@ -52,6 +57,40 @@ public sealed partial class CodebaseInspectorService
 
     [GeneratedRegex(@"\[\[([^\]\|\r\n]+?)(?:\|([^\]\r\n]+?))?\]\]", RegexOptions.Compiled)]
     private static partial Regex WikiLinkRegex();
+
+    [GeneratedRegex(@"^\s*(?:public|internal|private|protected|export)?\s*(?:abstract\s+|sealed\s+|static\s+|partial\s+)?(class|interface|record|enum|struct)\s+([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled)]
+    private static partial Regex TypeDeclRegex();
+
+    [GeneratedRegex(@"^\s*(?:def|async\s+def|function|export\s+function)\s+([A-Za-z_][A-Za-z0-9_]*)", RegexOptions.Compiled)]
+    private static partial Regex FuncDeclRegex();
+
+    public IReadOnlyList<CodeSymbolEntry> ExtractSymbols(CodePreviewResult preview)
+    {
+        if (preview.IsBinary || preview.Lines.Count == 0)
+        {
+            return [];
+        }
+
+        var results = new List<CodeSymbolEntry>();
+        for (var i = 0; i < preview.Lines.Count; i++)
+        {
+            var line = preview.Lines[i];
+            var typeMatch = TypeDeclRegex().Match(line);
+            if (typeMatch.Success)
+            {
+                results.Add(new CodeSymbolEntry(typeMatch.Groups[1].Value, typeMatch.Groups[2].Value, i + 1));
+                continue;
+            }
+
+            var funcMatch = FuncDeclRegex().Match(line);
+            if (funcMatch.Success)
+            {
+                results.Add(new CodeSymbolEntry("fn", funcMatch.Groups[1].Value, i + 1));
+            }
+        }
+
+        return results;
+    }
 
     public IReadOnlyList<CodeTreeEntry> ScanDirectoryTree(string rootPath, int maxEntries = 350)
     {
