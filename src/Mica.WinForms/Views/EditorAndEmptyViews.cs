@@ -31,6 +31,7 @@ public sealed class EmptyStateControl : XtraUserControl
     private readonly MicaPillButton _btnLinkFile;
     private readonly MicaPillButton _btnImportMd;
     private readonly MicaPillButton _btnQuickSwitch;
+    private readonly MicaPillButton _btnSampleWorkspace;
 
     public EmptyStateControl()
     {
@@ -89,13 +90,15 @@ public sealed class EmptyStateControl : XtraUserControl
         _btnLinkFile = CreatePillButton(MicaGlyph.LinkFile, "Ctrl + O", isPrimary: false);
         _btnImportMd = CreatePillButton(MicaGlyph.ImportMarkdown, "Ctrl + I", isPrimary: false);
         _btnQuickSwitch = CreatePillButton(MicaGlyph.Search, "Ctrl + K", isPrimary: false);
+        _btnSampleWorkspace = CreatePillButton(MicaGlyph.CodeRepo, "Demo", isPrimary: false);
 
         _btnNewItem.Click += (_, _) => CreateNoteRequested?.Invoke(this, EventArgs.Empty);
         _btnLinkFile.Click += (_, _) => LinkFileRequested?.Invoke(this, EventArgs.Empty);
         _btnImportMd.Click += (_, _) => ImportMarkdownRequested?.Invoke(this, EventArgs.Empty);
         _btnQuickSwitch.Click += (_, _) => QuickSwitchRequested?.Invoke(this, EventArgs.Empty);
+        _btnSampleWorkspace.Click += (_, _) => SampleWorkspaceRequested?.Invoke(this, EventArgs.Empty);
 
-        pillStack.Controls.AddRange([_btnNewItem, _btnLinkFile, _btnImportMd, _btnQuickSwitch]);
+        pillStack.Controls.AddRange([_btnNewItem, _btnLinkFile, _btnImportMd, _btnQuickSwitch, _btnSampleWorkspace]);
 
         container.Controls.Add(new Panel { Dock = DockStyle.Fill }, 0, 0);
         container.Controls.Add(_crystalEmblem, 0, 1);
@@ -111,6 +114,7 @@ public sealed class EmptyStateControl : XtraUserControl
     public event EventHandler? LinkFileRequested;
     public event EventHandler? ImportMarkdownRequested;
     public event EventHandler? QuickSwitchRequested;
+    public event EventHandler? SampleWorkspaceRequested;
 
     public void ApplyTheme(MicaThemeManager theme)
     {
@@ -128,6 +132,7 @@ public sealed class EmptyStateControl : XtraUserControl
         _btnLinkFile.ApplyTheme(p);
         _btnImportMd.ApplyTheme(p);
         _btnQuickSwitch.ApplyTheme(p);
+        _btnSampleWorkspace.ApplyTheme(p);
     }
 
     public void ApplyLocalization(ILocalizationService localization)
@@ -138,6 +143,7 @@ public sealed class EmptyStateControl : XtraUserControl
         _btnLinkFile.Text = localization.GetString("Action.LinkFile");
         _btnImportMd.Text = localization.GetString("Action.ImportMarkdown");
         _btnQuickSwitch.Text = localization.GetString("Action.QuickSwitcher");
+        _btnSampleWorkspace.Text = localization.GetString("Action.LoadSample");
     }
 
     private static MicaPillButton CreatePillButton(MicaGlyph glyph, string shortcut, bool isPrimary) => new()
@@ -184,7 +190,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
     private readonly TextEdit _txtTitle;
     private readonly MemoEdit _memoContent;
-    private readonly Panel _previewDivider;
+    private readonly SplitContainerControl _splitContainer;
     private readonly RichTextBox _rtfPreview;
     private readonly ToggleSwitch _tglTask;
     private readonly ComboBoxEdit _cmbStatus;
@@ -313,6 +319,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _emptyState.LinkFileRequested += (_, _) => LinkFileRequested?.Invoke(this, EventArgs.Empty);
         _emptyState.ImportMarkdownRequested += (_, _) => ImportMarkdownRequested?.Invoke(this, EventArgs.Empty);
         _emptyState.QuickSwitchRequested += (_, _) => QuickSwitchRequested?.Invoke(this, EventArgs.Empty);
+        _emptyState.SampleWorkspaceRequested += (_, _) => SampleWorkspaceRequested?.Invoke(this, EventArgs.Empty);
 
         _writingHost = new Panel { Dock = DockStyle.Fill };
 
@@ -439,11 +446,16 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
         _metaDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 4, 0, 6) };
 
-        // Split Editor + Markdown Preview Area
-        var contentSplit = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
-        contentSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
-        contentSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 1));
-        contentSplit.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50f));
+        // DevExpress SplitContainerControl for Resizable Edit + Markdown Preview Area
+        _splitContainer = new SplitContainerControl
+        {
+            Dock = DockStyle.Fill,
+            Horizontal = true,
+            BorderStyle = BorderStyles.NoBorder,
+            SplitterPosition = 360
+        };
+        _splitContainer.Panel1.Padding = new Padding(0, 0, 8, 0);
+        _splitContainer.Panel2.Padding = new Padding(8, 0, 0, 0);
 
         _memoContent = new MemoEdit { Dock = DockStyle.Fill };
         _memoContent.Properties.Appearance.Font = new Font("Consolas", 10.5f);
@@ -455,7 +467,6 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             RefreshWikiLinkChips();
         };
 
-        _previewDivider = new Panel { Dock = DockStyle.Fill };
         _rtfPreview = new RichTextBox
         {
             Dock = DockStyle.Fill,
@@ -465,10 +476,8 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             ScrollBars = RichTextBoxScrollBars.Vertical
         };
 
-        contentSplit.Controls.Add(_memoContent, 0, 0);
-        contentSplit.Controls.Add(_previewDivider, 1, 0);
-        contentSplit.Controls.Add(_rtfPreview, 2, 0);
-        _contentSplit = contentSplit;
+        _splitContainer.Panel1.Controls.Add(_memoContent);
+        _splitContainer.Panel2.Controls.Add(_rtfPreview);
 
         var actionBar = new FlowLayoutPanel
         {
@@ -521,7 +530,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         rootLayout.Controls.Add(tagBar, 0, 3);
         rootLayout.Controls.Add(_wikiLinksPanel, 0, 4);
         rootLayout.Controls.Add(_metaDivider, 0, 5);
-        rootLayout.Controls.Add(contentSplit, 0, 6);
+        rootLayout.Controls.Add(_splitContainer, 0, 6);
         rootLayout.Controls.Add(actionBar, 0, 7);
 
         bodyContainer.Controls.Add(rootLayout);
@@ -540,8 +549,6 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         ApplyDisplayModeLayout();
     }
 
-    private readonly TableLayoutPanel _contentSplit;
-
     public WorkspaceViewMode ViewMode => WorkspaceViewMode.Editor;
 
     public Control AsControl => this;
@@ -552,6 +559,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     public event EventHandler? LinkFileRequested;
     public event EventHandler? ImportMarkdownRequested;
     public event EventHandler? QuickSwitchRequested;
+    public event EventHandler? SampleWorkspaceRequested;
     public event EventHandler<(Guid ItemId, string Title, string Markdown, bool IsTask, WorkTaskStatus Status, WorkTaskPriority Priority, DateTime? DueDate, bool IsSilent)>? SaveRequested;
     public event EventHandler<(Guid ItemId, string TagName)>? AddTagRequested;
     public event EventHandler<(Guid ItemId, Guid TagId)>? RemoveTagRequested;
@@ -565,6 +573,22 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     public void SaveCurrent() => CommitPendingChanges(isSilent: false);
 
     public void FlushPendingSave() => CommitPendingChanges(isSilent: true);
+
+    public void AppendTextToEditor(string snippet)
+    {
+        if (_currentItem is null || _isTrashView || string.IsNullOrEmpty(snippet))
+        {
+            return;
+        }
+
+        var existing = _memoContent.Text ?? string.Empty;
+        _memoContent.Text = string.IsNullOrWhiteSpace(existing)
+            ? snippet
+            : $"{existing.TrimEnd()}{Environment.NewLine}{Environment.NewLine}{snippet}";
+        MarkDirty();
+        RefreshMarkdownPreview();
+        RefreshWikiLinkChips();
+    }
 
     public void SetTrashMode(bool isTrashView)
     {
@@ -587,7 +611,9 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _editorSubBar.BackColor = p.Canvas;
         _editorSubDivider.BackColor = p.Border;
         _metaDivider.BackColor = p.Border;
-        _previewDivider.BackColor = p.Border;
+        _splitContainer.BackColor = p.Border;
+        _splitContainer.Panel1.BackColor = p.Canvas;
+        _splitContainer.Panel2.BackColor = p.Canvas;
         _rtfPreview.BackColor = p.Canvas;
         _rtfPreview.ForeColor = p.Text;
 
@@ -775,42 +801,31 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
     private void ApplyDisplayModeLayout()
     {
-        _contentSplit.SuspendLayout();
+        _splitContainer.SuspendLayout();
         try
         {
             switch (_displayMode)
             {
                 case MarkdownDisplayMode.Edit:
-                    _memoContent.Visible = true;
-                    _previewDivider.Visible = false;
-                    _rtfPreview.Visible = false;
-                    _contentSplit.ColumnStyles[0].Width = 100f;
-                    _contentSplit.ColumnStyles[1].Width = 0f;
-                    _contentSplit.ColumnStyles[2].Width = 0f;
+                    _splitContainer.PanelVisibility = SplitPanelVisibility.Panel1;
                     break;
 
                 case MarkdownDisplayMode.Preview:
-                    _memoContent.Visible = false;
-                    _previewDivider.Visible = false;
-                    _rtfPreview.Visible = true;
-                    _contentSplit.ColumnStyles[0].Width = 0f;
-                    _contentSplit.ColumnStyles[1].Width = 0f;
-                    _contentSplit.ColumnStyles[2].Width = 100f;
+                    _splitContainer.PanelVisibility = SplitPanelVisibility.Panel2;
                     break;
 
                 default:
-                    _memoContent.Visible = true;
-                    _previewDivider.Visible = true;
-                    _rtfPreview.Visible = true;
-                    _contentSplit.ColumnStyles[0].Width = 50f;
-                    _contentSplit.ColumnStyles[1].Width = 1f;
-                    _contentSplit.ColumnStyles[2].Width = 50f;
+                    _splitContainer.PanelVisibility = SplitPanelVisibility.Both;
+                    if (_splitContainer.Width > 160)
+                    {
+                        _splitContainer.SplitterPosition = _splitContainer.Width / 2;
+                    }
                     break;
             }
         }
         finally
         {
-            _contentSplit.ResumeLayout();
+            _splitContainer.ResumeLayout();
         }
     }
 

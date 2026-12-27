@@ -25,7 +25,7 @@ public sealed class WorkspaceItemRow
     public string Title { get; init; } = string.Empty;
     public string Preview { get; init; } = string.Empty;
     public bool IsTaskEnabled { get; init; }
-    public string TaskStatusText { get; init; } = string.Empty;
+    public string TaskStatusText { get; set; } = string.Empty;
     public string PriorityText { get; init; } = string.Empty;
     public DateTime? DueDateUtc { get; init; }
     public DateTime UpdatedAtUtc { get; init; }

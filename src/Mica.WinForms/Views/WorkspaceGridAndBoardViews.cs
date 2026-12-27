@@ -7,6 +7,7 @@ using DevExpress.XtraGrid.Views.Grid;
 using DevExpress.XtraGrid.Views.Tile;
 using Mica.Domain.Contracts;
 using Mica.Domain.Entities;
+using Mica.Domain.Enums;
 using Mica.WinForms.Infrastructure;
 
 namespace Mica.WinForms.Views;
@@ -25,6 +26,7 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
     private readonly GridColumn _colDueDate;
     private readonly GridColumn _colFiles;
     private readonly GridColumn _colUpdated;
+    private MicaThemeManager? _theme;
     private bool _suppressSelection;
 
     public GridViewControl()
@@ -42,7 +44,10 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
         _gridView.OptionsView.ShowIndicator = false;
         _gridView.OptionsView.EnableAppearanceEvenRow = true;
         _gridView.OptionsSelection.EnableAppearanceFocusedCell = false;
-        _gridView.RowHeight = 34;
+        _gridView.OptionsFind.AlwaysVisible = true;
+        _gridView.OptionsFind.ShowCloseButton = false;
+        _gridView.RowHeight = 36;
+        _gridView.RowCellStyle += OnGridRowCellStyle;
 
         _colTitle = CreateColumn(nameof(WorkspaceItemRow.Title), 220);
         _colPreview = CreateColumn(nameof(WorkspaceItemRow.Preview), 280);
@@ -114,6 +119,7 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
 
     public void ApplyTheme(MicaThemeManager theme)
     {
+        _theme = theme;
         BackColor = theme.Current.Canvas;
         theme.StyleGridView(_gridView);
     }
@@ -127,6 +133,36 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
         _colDueDate.Caption = localization.GetString("Col.DueDate");
         _colFiles.Caption = localization.GetString("Panel.FilesSection");
         _colUpdated.Caption = localization.GetString("Col.Updated");
+        _gridView.OptionsFind.FindNullPrompt = localization.GetString("Action.SearchPlaceholder");
+    }
+
+    private void OnGridRowCellStyle(object? sender, RowCellStyleEventArgs e)
+    {
+        if (_theme is null || _gridView.GetRow(e.RowHandle) is not WorkspaceItemRow row)
+        {
+            return;
+        }
+
+        var p = _theme.Current;
+        if (e.Column == _colStatus)
+        {
+            if (row.TaskStatusText == nameof(WorkTaskStatus.Done))
+            {
+                e.Appearance.ForeColor = p.Success;
+            }
+            else if (row.TaskStatusText == nameof(WorkTaskStatus.InProgress))
+            {
+                e.Appearance.ForeColor = p.Accent;
+            }
+        }
+        else if (e.Column == _colPriority && row.PriorityText == nameof(WorkTaskPriority.High))
+        {
+            e.Appearance.ForeColor = p.Warning;
+        }
+        else if (e.Column == _colFiles && row.DetachedFileCount > 0)
+        {
+            e.Appearance.ForeColor = p.Warning;
+        }
     }
 
     private static GridColumn CreateColumn(string fieldName, int width) => new()
@@ -159,12 +195,14 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _grid.MainView = _tileView;
 
         _tileView.OptionsTiles.LayoutMode = TileViewLayoutMode.Kanban;
-        _tileView.OptionsTiles.ItemSize = new Size(255, 130);
+        _tileView.OptionsTiles.ItemSize = new Size(255, 132);
         _tileView.OptionsTiles.Padding = new Padding(12);
         _tileView.OptionsTiles.IndentBetweenGroups = 16;
         _tileView.OptionsTiles.IndentBetweenItems = 10;
         _tileView.OptionsTiles.ShowGroupText = true;
         _tileView.OptionsKanban.GroupFooterButton.Visible = DefaultBoolean.False;
+        _tileView.OptionsDragDrop.AllowDrag = true;
+        _tileView.ItemDrop += OnTileItemDrop;
 
         var colGroup = new GridColumn { FieldName = nameof(WorkspaceItemRow.TaskStatusText), Visible = true };
         var colTitle = new GridColumn { FieldName = nameof(WorkspaceItemRow.Title), Visible = true };
@@ -233,6 +271,8 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
 
     public event EventHandler<Guid>? ItemActivated;
 
+    public event EventHandler<(Guid ItemId, WorkTaskStatus NewStatus)>? TaskStatusChanged;
+
     public void BindItems(IReadOnlyList<WorkspaceItemRow> rows, WorkspaceItem? selectedItem)
     {
         _suppressSelection = true;
@@ -259,6 +299,8 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         var p = theme.Current;
         BackColor = p.Canvas;
         theme.StyleTileView(_tileView);
+        _tileView.Appearance.GroupText.Font = new Font("Segoe UI Semibold", 10.5f);
+        _tileView.Appearance.GroupText.Options.UseFont = true;
         _elTitle.Appearance.Normal.ForeColor = p.Text;
         _elTitle.Appearance.Normal.Options.UseForeColor = true;
         _elPreview.Appearance.Normal.ForeColor = p.Muted;
@@ -270,5 +312,18 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
     public void ApplyLocalization(ILocalizationService localization)
     {
         _tileView.RefreshData();
+    }
+
+    private void OnTileItemDrop(object? sender, DevExpress.XtraGrid.Views.Tile.ItemDropEventArgs e)
+    {
+        if (_tileView.GetRow(e.RowHandle) is not WorkspaceItemRow row)
+        {
+            return;
+        }
+
+        var nextStatus = Enum.TryParse<WorkTaskStatus>(row.TaskStatusText, ignoreCase: true, out var parsed)
+            ? parsed
+            : WorkTaskStatus.None;
+        TaskStatusChanged?.Invoke(this, (row.Id, nextStatus));
     }
 }
