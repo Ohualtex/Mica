@@ -170,7 +170,7 @@ public sealed class GeminiAiProvider : AiProviderBase
 
     public override string ProviderName => "Google Gemini";
 
-    public override string DefaultModel => "gemini-2.5-flash";
+    public override string DefaultModel => "gemini-3.5-flash-lite";
 
     protected override HttpRequestMessage BuildHttpRequest(
         AiRequest request,

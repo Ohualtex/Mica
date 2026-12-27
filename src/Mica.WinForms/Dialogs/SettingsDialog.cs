@@ -83,7 +83,7 @@ public sealed class SettingsDialog : MicaDialogForm
         {
             if (_cmbProvider.SelectedItem is AiProviderKind kind)
             {
-                _txtModel.Text = kind == AiProviderKind.Gemini ? "gemini-2.5-flash" : "gpt-4o-mini";
+                _txtModel.Text = kind == AiProviderKind.Gemini ? "gemini-3.5-flash-lite" : "gpt-4o-mini";
                 var saved = await _context.AiService.GetApiKeyAsync(kind);
                 _txtApiKey.Properties.NullValuePrompt = string.IsNullOrWhiteSpace(saved)
                     ? "Enter API key..."
@@ -158,7 +158,7 @@ public sealed class SettingsDialog : MicaDialogForm
             _context.Preferences.ThemeMode = themeMode;
             _context.Preferences.AiProvider = provider;
             _context.Preferences.AiModel = string.IsNullOrWhiteSpace(_txtModel.Text)
-                ? (provider == AiProviderKind.Gemini ? "gemini-2.5-flash" : "gpt-4o-mini")
+                ? (provider == AiProviderKind.Gemini ? "gemini-3.5-flash-lite" : "gpt-4o-mini")
                 : _txtModel.Text.Trim();
             _context.Preferences.AiCustomEndpoint = string.IsNullOrWhiteSpace(_txtEndpoint.Text)
                 ? null

@@ -27,7 +27,7 @@ public sealed class AppPreferences
 
     public AiProviderKind AiProvider { get; set; } = AiProviderKind.Gemini;
 
-    public string AiModel { get; set; } = "gemini-2.5-flash";
+    public string AiModel { get; set; } = "gemini-3.5-flash-lite";
 
     public string? AiCustomEndpoint { get; set; }
 
@@ -51,7 +51,13 @@ public sealed class AppPreferences
         try
         {
             var json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<AppPreferences>(json) ?? new AppPreferences();
+            var prefs = JsonSerializer.Deserialize<AppPreferences>(json) ?? new AppPreferences();
+            if (string.Equals(prefs.AiModel, "gemini-2.5-flash", StringComparison.OrdinalIgnoreCase))
+            {
+                prefs.AiModel = "gemini-3.5-flash-lite";
+            }
+
+            return prefs;
         }
         catch
         {
