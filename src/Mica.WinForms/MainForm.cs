@@ -1,6 +1,7 @@
 using System.Drawing;
 using DevExpress.Utils;
 using DevExpress.XtraBars;
+using DevExpress.XtraBars.Alerter;
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
 using DevExpress.XtraTreeList;
@@ -64,6 +65,7 @@ public sealed class MainForm : XtraForm
     private readonly MicaIconButton _btnMiniNewNote;
     private readonly MicaIconButton _btnMiniNewSpace;
     private readonly MicaIconButton _btnMiniLinkFile;
+    private readonly MicaIconButton _btnMiniLinkFolder;
     private readonly MicaIconButton _btnMiniVerifyLinks;
     private readonly MicaIconButton _btnMiniImportMd;
     private readonly MicaIconButton _btnMiniExportPdf;
@@ -77,13 +79,15 @@ public sealed class MainForm : XtraForm
     private readonly MicaIconButton _btnLangToggle;
     private readonly MicaIconButton _btnSettings;
 
-    // Space Right-Click Popup Menu (DevExpress BarManager)
+    // Space Right-Click Popup Menu (DevExpress BarManager) & Toast AlertControl
     private readonly BarManager _barManager;
+    private readonly AlertControl _alertControl;
     private readonly PopupMenu _spacePopupMenu;
     private readonly BarButtonItem _mnuNewRootSpace;
     private readonly BarButtonItem _mnuNewSubspace;
     private readonly BarButtonItem _mnuRenameSpace;
     private readonly BarButtonItem _mnuLinkSpaceRelation;
+    private readonly BarButtonItem _mnuLinkCodeFolder;
     private readonly BarButtonItem _mnuMoveToRoot;
     private readonly BarButtonItem _mnuDeleteSpace;
 
@@ -126,13 +130,15 @@ public sealed class MainForm : XtraForm
         HandleCreated += (_, _) => _context.Theme.ApplyWindowChrome(this);
         FormClosing += (_, _) => _editorView?.FlushPendingSave();
 
-        // --- DevExpress BarManager for Space Context Menu ---
+        // --- DevExpress BarManager for Space Context Menu & AlertControl Toasts ---
         _barManager = new BarManager { Form = this };
+        _alertControl = new AlertControl { AutoFormDelay = 3500 };
         _spacePopupMenu = new PopupMenu(_barManager);
         _mnuNewRootSpace = new BarButtonItem(_barManager, "New Space");
         _mnuNewSubspace = new BarButtonItem(_barManager, "New Subspace");
         _mnuRenameSpace = new BarButtonItem(_barManager, "Rename");
         _mnuLinkSpaceRelation = new BarButtonItem(_barManager, "Link Related Space");
+        _mnuLinkCodeFolder = new BarButtonItem(_barManager, "Attach Code Folder");
         _mnuMoveToRoot = new BarButtonItem(_barManager, "Move to Top Level");
         _mnuDeleteSpace = new BarButtonItem(_barManager, "Delete Space");
 
@@ -140,10 +146,11 @@ public sealed class MainForm : XtraForm
         _mnuNewSubspace.ItemClick += async (_, _) => await CreateSpaceAsync(_contextMenuSpaceId ?? _activeSpaceId);
         _mnuRenameSpace.ItemClick += async (_, _) => await RenameSpaceByIdAsync(_contextMenuSpaceId ?? _activeSpaceId);
         _mnuLinkSpaceRelation.ItemClick += async (_, _) => await LinkSpaceRelationByIdAsync(_contextMenuSpaceId ?? _activeSpaceId);
+        _mnuLinkCodeFolder.ItemClick += async (_, _) => await LinkCodeFolderAsync(_contextMenuSpaceId ?? _activeSpaceId);
         _mnuMoveToRoot.ItemClick += async (_, _) => await MoveSpaceToRootAsync(_contextMenuSpaceId ?? _activeSpaceId);
         _mnuDeleteSpace.ItemClick += async (_, _) => await DeleteSpaceByIdAsync(_contextMenuSpaceId ?? _activeSpaceId);
 
-        _spacePopupMenu.AddItems([_mnuNewRootSpace, _mnuNewSubspace, _mnuRenameSpace, _mnuLinkSpaceRelation, _mnuMoveToRoot, _mnuDeleteSpace]);
+        _spacePopupMenu.AddItems([_mnuNewRootSpace, _mnuNewSubspace, _mnuRenameSpace, _mnuLinkSpaceRelation, _mnuLinkCodeFolder, _mnuMoveToRoot, _mnuDeleteSpace]);
 
         // --- 48px Minimal Top Bar with Open Tabs ---
         _topBar = new Panel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(10, 6, 12, 6) };
@@ -218,8 +225,8 @@ public sealed class MainForm : XtraForm
         _topBar.Controls.Add(topLeft);
         _topBar.Controls.Add(topRight);
 
-        // --- 256px Calm Left Sidebar ---
-        _leftSidebar = new Panel { Dock = DockStyle.Left, Width = 256, Padding = new Padding(10, 10, 10, 8) };
+        // --- 268px Calm Left Sidebar ---
+        _leftSidebar = new Panel { Dock = DockStyle.Left, Width = 268, Padding = new Padding(10, 10, 10, 8) };
         _leftDivider = new Panel { Dock = DockStyle.Left, Width = 1 };
 
         var leftLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7 };
@@ -232,22 +239,24 @@ public sealed class MainForm : XtraForm
         leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
 
         var miniIconBar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        _btnMiniNewNote = CreateTopIconButton(MicaGlyph.NewNote, 34, 32, 18);
-        _btnMiniNewSpace = CreateTopIconButton(MicaGlyph.NewSpace, 34, 32, 18);
-        _btnMiniLinkFile = CreateTopIconButton(MicaGlyph.LinkFile, 34, 32, 18);
-        _btnMiniVerifyLinks = CreateTopIconButton(MicaGlyph.VerifyLinks, 34, 32, 18);
-        _btnMiniImportMd = CreateTopIconButton(MicaGlyph.ImportMarkdown, 34, 32, 18);
-        _btnMiniExportPdf = CreateTopIconButton(MicaGlyph.PdfExport, 34, 32, 18);
+        _btnMiniNewNote = CreateMiniIconButton(MicaGlyph.NewNote);
+        _btnMiniNewSpace = CreateMiniIconButton(MicaGlyph.NewSpace);
+        _btnMiniLinkFile = CreateMiniIconButton(MicaGlyph.LinkFile);
+        _btnMiniLinkFolder = CreateMiniIconButton(MicaGlyph.LinkFolder);
+        _btnMiniVerifyLinks = CreateMiniIconButton(MicaGlyph.VerifyLinks);
+        _btnMiniImportMd = CreateMiniIconButton(MicaGlyph.ImportMarkdown);
+        _btnMiniExportPdf = CreateMiniIconButton(MicaGlyph.PdfExport);
 
         _btnMiniNewNote.Click += async (_, _) => await CreateNewItemAsync();
         _btnMiniNewSpace.Click += async (_, _) => await CreateSpaceAsync(null);
         _btnMiniLinkFile.Click += async (_, _) => await LinkPhysicalFileAsync();
+        _btnMiniLinkFolder.Click += async (_, _) => await LinkCodeFolderAsync(_activeSpaceId);
         _btnMiniVerifyLinks.Click += async (_, _) => await VerifyAllLinksAsync();
         _btnMiniImportMd.Click += async (_, _) => await ImportMarkdownAsync();
         _btnMiniExportPdf.Click += async (_, _) => await ExportCurrentScopePdfAsync();
         miniIconBar.Controls.AddRange(new Control[]
         {
-            _btnMiniNewNote, _btnMiniNewSpace, _btnMiniLinkFile, _btnMiniVerifyLinks, _btnMiniImportMd, _btnMiniExportPdf
+            _btnMiniNewNote, _btnMiniNewSpace, _btnMiniLinkFile, _btnMiniLinkFolder, _btnMiniVerifyLinks, _btnMiniImportMd, _btnMiniExportPdf
         });
 
         _leftIconsDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 5, 0, 5) };
@@ -485,6 +494,7 @@ public sealed class MainForm : XtraForm
         _editorView.LinkFileRequested += async (_, _) => await LinkPhysicalFileAsync();
         _editorView.ImportMarkdownRequested += async (_, _) => await ImportMarkdownAsync();
         _editorView.QuickSwitchRequested += async (_, _) => await OpenQuickSwitcherAsync();
+        _editorView.SampleWorkspaceRequested += async (_, _) => await LoadSampleDeveloperWorkspaceAsync();
         _editorView.SaveRequested += async (_, payload) => await SaveItemAsync(payload);
         _editorView.AddTagRequested += async (_, payload) => await AddTagAsync(payload.ItemId, payload.TagName);
         _editorView.RemoveTagRequested += async (_, payload) => await RemoveTagAsync(payload.ItemId, payload.TagId);
@@ -494,6 +504,8 @@ public sealed class MainForm : XtraForm
         _editorView.RestoreRequested += async (_, itemId) => await RestoreItemAsync(itemId);
         _editorView.RelinkFileRequested += async (_, link) => await RelinkFileDirectlyAsync(link);
         _editorView.WikiLinkActivated += async (_, payload) => await HandleWikiLinkActivatedAsync(payload.SourceItemId, payload.TargetTitle);
+
+        _boardView.TaskStatusChanged += async (_, payload) => await UpdateBoardTaskStatusAsync(payload.ItemId, payload.NewStatus);
 
         _viewHost.Controls.Add(_editorView);
 
@@ -514,6 +526,11 @@ public sealed class MainForm : XtraForm
             await RefreshWorkspaceAsync();
         };
         _contextPanel.CreateTaskForFileRequested += async (_, filePath) => await CreateLinkedTaskForCodeFileAsync(filePath);
+        _contextPanel.InsertCodeRefRequested += (_, payload) =>
+        {
+            _editorView.AppendTextToEditor($"- Code reference: `{payload.FileName}` (`{payload.FullPath}`)");
+            ShowToast(_context.Localization.GetString("Code.InsertRef"), payload.FileName, MicaGlyph.FileCode);
+        };
         _rightInspectorHost.Controls.Add(_contextPanel);
 
         Controls.Add(_viewHost);
@@ -754,6 +771,10 @@ public sealed class MainForm : XtraForm
 
             case QuickSwitcherDialog.QuickActionKind.LinkFile:
                 await LinkPhysicalFileAsync();
+                break;
+
+            case QuickSwitcherDialog.QuickActionKind.LinkFolder:
+                await LinkCodeFolderAsync(_activeSpaceId);
                 break;
 
             case QuickSwitcherDialog.QuickActionKind.VerifyLinks:
@@ -1119,6 +1140,116 @@ public sealed class MainForm : XtraForm
             var link = await _context.FileLinkService.AttachPhysicalPathAsync(dialog.FileName, null, _activeSpaceId);
             await SelectItemWithHistoryAsync(link.WorkspaceItemId, recordHistory: true);
             await RefreshWorkspaceAsync();
+            ShowToast(_context.Localization.GetString("Action.LinkFile"), link.DisplayName, MicaGlyph.LinkFile);
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowError(this, Text, ex);
+        }
+    }
+
+    private async Task LinkCodeFolderAsync(Guid? targetSpaceId)
+    {
+        using var dialog = new FolderBrowserDialog();
+        if (dialog.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dialog.SelectedPath))
+        {
+            return;
+        }
+
+        try
+        {
+            var link = await _context.FileLinkService.AttachPhysicalPathAsync(dialog.SelectedPath, _selectedItemId, targetSpaceId);
+            await SelectItemWithHistoryAsync(link.WorkspaceItemId, recordHistory: true);
+            if (!_rightInspectorHost.Visible)
+            {
+                ToggleRightInspector();
+            }
+
+            await RefreshWorkspaceAsync();
+            ShowToast(_context.Localization.GetString("Code.AttachFolder"), link.DisplayName, MicaGlyph.CodeRepo);
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowError(this, Text, ex);
+        }
+    }
+
+    private async Task LoadSampleDeveloperWorkspaceAsync()
+    {
+        try
+        {
+            var existingSpaces = await _context.Spaces.ListAllAsync();
+            if (existingSpaces.Any(s => string.Equals(s.Name, "Architecture", StringComparison.OrdinalIgnoreCase)))
+            {
+                ShowToast("Mica Demo", "Sample developer workspace is already loaded.", MicaGlyph.CodeRepo);
+                return;
+            }
+
+            var archSpace = await _context.SpaceService.CreateSpaceAsync("Architecture", null, "System topology and domain invariants");
+            var coreSpace = await _context.SpaceService.CreateSpaceAsync("Core Engine", archSpace.Id, "Services, SQLite persistence, and link verification");
+            var uiSpace = await _context.SpaceService.CreateSpaceAsync("Desktop UI", archSpace.Id, "DevExpress WinForms views and Crystal Charcoal theme");
+            await _context.SpaceService.AddSemanticRelationAsync(uiSpace.Id, coreSpace.Id, "consumes");
+
+            var overview = await _context.ItemService.CreateItemAsync(
+                "Domain & Inheritance Overview",
+                "# Mica Architecture\n\n- Built on `BaseEntity` abstract root (`Space`, `WorkspaceItem`, `FileLink`, `Tag`).\n- See [[Kanban & Graph Views]] for polymorphic `IWorkspaceView` design.\n- Review [[Detached Link Recovery]] for non-copying file safety.",
+                archSpace.Id);
+            await _context.ItemService.AddTagAsync(overview.Id, "architecture");
+            await _context.ItemService.AddTagAsync(overview.Id, "oop");
+
+            var graphItem = await _context.ItemService.CreateItemAsync(
+                "Kanban & Graph Views",
+                "Interactive `TileView` Kanban drag-drop and `GraphViewControl` semantic network sharing the same SQLite model.\n\n- [x] `GridView` live FindPanel\n- [x] `TileView` drag-drop persistence\n- [ ] Live demo walkthrough",
+                uiSpace.Id);
+            await _context.ItemService.ConfigureTaskAsync(graphItem.Id, true, WorkTaskStatus.InProgress, WorkTaskPriority.High, DateTime.UtcNow.AddDays(2));
+            await _context.ItemService.AddTagAsync(graphItem.Id, "devexpress");
+
+            var detachedItem = await _context.ItemService.CreateItemAsync(
+                "Detached Link Recovery",
+                "External files and code folders are referenced without copying bytes. Missing targets surface as `Detached` with one-click relinking.\n\n- [x] Verify `LocalFileSystemProbe`\n- [x] Inline relink banner",
+                coreSpace.Id);
+            await _context.ItemService.ConfigureTaskAsync(detachedItem.Id, true, WorkTaskStatus.Done, WorkTaskPriority.Medium, null);
+            await _context.ItemService.AddTagAsync(detachedItem.Id, "files");
+
+            var taskItem = await _context.ItemService.CreateItemAsync(
+                "Prepare Final PDF & Setup Demo",
+                "Generate A4 PDF report via DevExpress `PrintingSystem` and verify Windows `Setup.exe` package before Dec 30 presentation.\n\n- [ ] Export Space PDF\n- [ ] Capture licensed screenshots",
+                coreSpace.Id);
+            await _context.ItemService.ConfigureTaskAsync(taskItem.Id, true, WorkTaskStatus.Todo, WorkTaskPriority.High, DateTime.UtcNow.AddDays(3));
+
+            await _context.ItemService.AddRelationAsync(overview.Id, graphItem.Id, "specifies");
+            await _context.ItemService.AddRelationAsync(overview.Id, detachedItem.Id, "relies on");
+            await _context.ItemService.AddRelationAsync(taskItem.Id, graphItem.Id, "verifies");
+
+            var cwd = Directory.GetCurrentDirectory();
+            if (Directory.Exists(Path.Combine(cwd, "src")))
+            {
+                await _context.FileLinkService.AttachPhysicalPathAsync(cwd, overview.Id, archSpace.Id);
+            }
+
+            await NavigateToItemAsync(overview.Id, recordHistory: false);
+            ShowToast("Mica Demo", "Loaded sample developer workspace (Spaces, Tasks, Relations & Codebase).", MicaGlyph.CodeRepo);
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowError(this, Text, ex);
+        }
+    }
+
+    private async Task UpdateBoardTaskStatusAsync(Guid itemId, WorkTaskStatus newStatus)
+    {
+        try
+        {
+            var item = await _context.Items.GetByIdAsync(itemId);
+            if (item is null || item.IsDeleted)
+            {
+                return;
+            }
+
+            var enableTask = newStatus != WorkTaskStatus.None;
+            await _context.ItemService.ConfigureTaskAsync(itemId, enableTask, newStatus, item.Priority, item.DueDateUtc);
+            await RefreshWorkspaceAsync();
+            ShowToast("Kanban", $"{item.Title} -> {newStatus}", MicaGlyph.ViewBoard);
         }
         catch (Exception ex)
         {
@@ -1150,9 +1281,8 @@ public sealed class MainForm : XtraForm
         try
         {
             var detached = await _context.FileLinkService.VerifyAllLinksAsync();
-            MicaDialogs.ShowInfo(this, _context.Localization.GetString("Action.VerifyLinks"),
-                $"Verification complete. Detached links found: {detached}.");
             await RefreshWorkspaceAsync();
+            ShowToast(_context.Localization.GetString("Action.VerifyLinks"), $"Verification complete. Detached links: {detached}.", MicaGlyph.VerifyLinks);
         }
         catch (Exception ex)
         {
@@ -1255,7 +1385,7 @@ public sealed class MainForm : XtraForm
             var tagNames = detailed.ItemTags.Where(t => t.Tag is not null).Select(t => t.Tag!.Name).ToList();
             var md = _context.MarkdownExporter.ExportItem(detailed, tagNames);
             await File.WriteAllTextAsync(saveDialog.FileName, md);
-            MicaDialogs.ShowInfo(this, _context.Localization.GetString("Action.ExportMarkdown"), $"Exported to:\n{saveDialog.FileName}");
+            ShowToast(_context.Localization.GetString("Action.ExportMarkdown"), Path.GetFileName(saveDialog.FileName), MicaGlyph.ExportMarkdown);
         }
         catch (Exception ex)
         {
@@ -1289,7 +1419,7 @@ public sealed class MainForm : XtraForm
                 _lblBreadcrumb.Text,
                 [detailed],
                 _context.Localization.CurrentLanguage);
-            MicaDialogs.ShowInfo(this, _context.Localization.GetString("Action.ExportPdf"), $"PDF saved:\n{saveDialog.FileName}");
+            ShowToast(_context.Localization.GetString("Action.ExportPdf"), Path.GetFileName(saveDialog.FileName), MicaGlyph.PdfExport);
         }
         catch (Exception ex)
         {
@@ -1322,7 +1452,7 @@ public sealed class MainForm : XtraForm
                 _lblBreadcrumb.Text,
                 detailedInScope,
                 _context.Localization.CurrentLanguage);
-            MicaDialogs.ShowInfo(this, _context.Localization.GetString("Action.ExportPdf"), $"PDF saved:\n{saveDialog.FileName}");
+            ShowToast(_context.Localization.GetString("Action.ExportPdf"), Path.GetFileName(saveDialog.FileName), MicaGlyph.PdfExport);
         }
         catch (Exception ex)
         {
@@ -1628,9 +1758,13 @@ public sealed class MainForm : XtraForm
         _btnMiniNewNote.ApplyTheme(p);
         _btnMiniNewSpace.ApplyTheme(p);
         _btnMiniLinkFile.ApplyTheme(p);
+        _btnMiniLinkFolder.ApplyTheme(p);
         _btnMiniVerifyLinks.ApplyTheme(p);
         _btnMiniImportMd.ApplyTheme(p);
         _btnMiniExportPdf.ApplyTheme(p);
+
+        _alertControl.AppearanceCaption.ForeColor = p.Accent;
+        _alertControl.AppearanceText.ForeColor = p.Text;
 
         theme.StyleListBox(_navFilters, p.Sidebar);
         theme.StyleTreeList(_spaceTree);
@@ -1682,6 +1816,7 @@ public sealed class MainForm : XtraForm
         _toolTip.SetToolTip(_btnMiniNewNote, $"{loc.GetString("Action.NewItem")} (Ctrl+N)");
         _toolTip.SetToolTip(_btnMiniNewSpace, loc.GetString("Action.NewSpace"));
         _toolTip.SetToolTip(_btnMiniLinkFile, $"{loc.GetString("Action.LinkFile")} (Ctrl+O)");
+        _toolTip.SetToolTip(_btnMiniLinkFolder, loc.GetString("Code.AttachFolder"));
         _toolTip.SetToolTip(_btnMiniVerifyLinks, loc.GetString("Action.VerifyLinks"));
         _toolTip.SetToolTip(_btnMiniImportMd, $"{loc.GetString("Action.ImportMarkdown")} (Ctrl+I)");
         _toolTip.SetToolTip(_btnMiniExportPdf, loc.GetString("Action.ExportPdf"));
@@ -1690,6 +1825,7 @@ public sealed class MainForm : XtraForm
         _mnuNewSubspace.Caption = loc.GetString("Action.NewSubspace");
         _mnuRenameSpace.Caption = loc.GetString("Action.RenameSpace");
         _mnuLinkSpaceRelation.Caption = loc.GetString("Action.LinkRelatedSpace");
+        _mnuLinkCodeFolder.Caption = loc.GetString("Code.AttachFolder");
         _mnuMoveToRoot.Caption = loc.GetString("Action.MoveToRoot");
         _mnuDeleteSpace.Caption = loc.GetString("Action.DeleteSpace");
 
@@ -1702,6 +1838,20 @@ public sealed class MainForm : XtraForm
         _ = RefreshNavCountsAsync();
         _ = UpdateBreadcrumbAsync();
     }
+
+    private void ShowToast(string caption, string text, MicaGlyph glyph)
+    {
+        var icon = MicaIcons.Render(glyph, _context.Theme.Current.Accent, 20, _context.Theme.Current.Accent);
+        _alertControl.Show(this, caption, text, icon);
+    }
+
+    private static MicaIconButton CreateMiniIconButton(MicaGlyph glyph) => new()
+    {
+        Size = new Size(32, 32),
+        Glyph = glyph,
+        IconSize = 17,
+        Margin = new Padding(0, 0, 3, 0)
+    };
 
     private static MicaIconButton CreateTopIconButton(MicaGlyph glyph, int width, int height, int iconSize = 17) => new()
     {

@@ -219,6 +219,103 @@ public static class MarkdownRtfRenderer
         }
     }
 
+    private static readonly HashSet<string> CodeKeywords = new(StringComparer.Ordinal)
+    {
+        "using", "namespace", "public", "private", "protected", "internal", "sealed", "abstract",
+        "class", "interface", "record", "struct", "enum", "void", "async", "await", "return",
+        "var", "if", "else", "for", "foreach", "while", "switch", "case", "new", "try", "catch",
+        "finally", "throw", "true", "false", "null", "import", "from", "export", "const", "let",
+        "function", "def", "yield", "override", "virtual", "static", "readonly"
+    };
+
+    public static string RenderSyntaxRtf(IReadOnlyList<string> lines, MicaPalette palette)
+    {
+        var sb = new StringBuilder();
+        sb.Append(@"{\rtf1\ansi\deff0");
+        sb.Append(@"{\fonttbl{\f0 Consolas;}}");
+        sb.Append("{\\colortbl;");
+        AppendRtfColor(sb, palette.Text);    // \cf1 code
+        AppendRtfColor(sb, palette.Muted);   // \cf2 line numbers
+        AppendRtfColor(sb, palette.Accent);  // \cf3 keywords
+        AppendRtfColor(sb, palette.Success); // \cf4 comments
+        AppendRtfColor(sb, palette.Warning); // \cf5 strings
+        sb.Append('}');
+        sb.Append(@"\viewkind4\uc1\pard\f0\fs18\cf1 ");
+
+        for (var lineIdx = 0; lineIdx < lines.Count; lineIdx++)
+        {
+            sb.Append(@"\cf2 ");
+            AppendEscapedText(sb, $"{lineIdx + 1,4} | ");
+
+            var line = lines[lineIdx];
+            var i = 0;
+            while (i < line.Length)
+            {
+                if (i + 1 < line.Length && line[i] == '/' && line[i + 1] == '/')
+                {
+                    sb.Append(@"\cf4\i ");
+                    AppendEscapedText(sb, line[i..]);
+                    sb.Append(@"\i0 ");
+                    break;
+                }
+
+                if (line[i] == '"')
+                {
+                    var end = i + 1;
+                    while (end < line.Length)
+                    {
+                        if (line[end] == '"' && line[end - 1] != '\\')
+                        {
+                            end++;
+                            break;
+                        }
+
+                        end++;
+                    }
+
+                    sb.Append(@"\cf5 ");
+                    AppendEscapedText(sb, line[i..end]);
+                    i = end;
+                    continue;
+                }
+
+                if (char.IsLetter(line[i]) || line[i] == '_')
+                {
+                    var end = i + 1;
+                    while (end < line.Length && (char.IsLetterOrDigit(line[end]) || line[end] == '_'))
+                    {
+                        end++;
+                    }
+
+                    var word = line[i..end];
+                    if (CodeKeywords.Contains(word))
+                    {
+                        sb.Append(@"\cf3\b ");
+                        AppendEscapedText(sb, word);
+                        sb.Append(@"\b0 ");
+                    }
+                    else
+                    {
+                        sb.Append(@"\cf1 ");
+                        AppendEscapedText(sb, word);
+                    }
+
+                    i = end;
+                    continue;
+                }
+
+                sb.Append(@"\cf1 ");
+                AppendEscapedChar(sb, line[i]);
+                i++;
+            }
+
+            sb.Append(@"\par ");
+        }
+
+        sb.Append('}');
+        return sb.ToString();
+    }
+
     private static void AppendRtfColor(StringBuilder sb, Color c)
         => sb.Append(@"\red").Append(c.R).Append(@"\green").Append(c.G).Append(@"\blue").Append(c.B).Append(';');
 }

@@ -603,6 +603,37 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
 
         // Draw subtle legend bottom-left
         DrawLegend(g, p);
+
+        // Draw floating hover info card top-right when hovering a node
+        if (_hoveredNode is not null)
+        {
+            DrawHoverCard(g, p, _hoveredNode);
+        }
+    }
+
+    private void DrawHoverCard(Graphics g, MicaPalette p, GraphNode node)
+    {
+        var cardW = 260;
+        var cardH = 74;
+        var x = Math.Max(12, _canvas.Width - cardW - 14);
+        var y = 14;
+        var rect = new RectangleF(x, y, cardW, cardH);
+
+        using (var path = RoundedDrawHelper.CreatePath(rect, 8f))
+        {
+            using var bg = new SolidBrush(Color.FromArgb(240, p.Sidebar));
+            using var border = new Pen(p.Accent, 1.2f);
+            g.FillPath(bg, path);
+            g.DrawPath(border, path);
+        }
+
+        using var kindFont = new Font("Segoe UI Semibold", 8f);
+        using var titleFont = new Font("Segoe UI Semibold", 9.5f);
+        using var subFont = new Font("Segoe UI", 8.25f);
+
+        TextRenderer.DrawText(g, node.Kind.ToString().ToUpperInvariant(), kindFont, new Rectangle(x + 12, y + 8, cardW - 24, 16), p.Accent, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g, node.Label, titleFont, new Rectangle(x + 12, y + 25, cardW - 24, 20), p.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g, node.Subtitle, subFont, new Rectangle(x + 12, y + 46, cardW - 24, 18), p.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 
     private void DrawLegend(Graphics g, MicaPalette p)

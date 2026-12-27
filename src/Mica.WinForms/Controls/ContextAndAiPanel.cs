@@ -75,6 +75,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
     private readonly SimpleButton _btnAttachCodeFolder;
     private readonly SimpleButton _btnOpenVsCode;
     private readonly SimpleButton _btnCreateLinkedTask;
+    private readonly SimpleButton _btnInsertRef;
     private readonly LabelControl _lblCodeHint;
     private readonly ListBoxControl _lstCodeTree;
     private readonly LabelControl _lblCodePreviewMeta;
@@ -199,12 +200,20 @@ public sealed class ContextAndAiPanel : XtraUserControl
             }
         };
 
-        _btnAttachCodeFolder = new SimpleButton { Size = new Size(106, 26) };
-        _btnOpenVsCode = new SimpleButton { Size = new Size(86, 26) };
-        _btnCreateLinkedTask = new SimpleButton { Size = new Size(118, 26), Enabled = false };
+        _btnAttachCodeFolder = new SimpleButton { Size = new Size(92, 26) };
+        _btnOpenVsCode = new SimpleButton { Size = new Size(76, 26) };
+        _btnCreateLinkedTask = new SimpleButton { Size = new Size(102, 26), Enabled = false };
+        _btnInsertRef = new SimpleButton { Size = new Size(78, 26), Enabled = false };
         _btnAttachCodeFolder.Click += async (_, _) => await AttachCodeFolderAsync();
         _btnOpenVsCode.Click += (_, _) => OpenCurrentCodeInVsCode();
         _btnCreateLinkedTask.Click += (_, _) => CreateLinkedTaskFromSelectedCodeFile();
+        _btnInsertRef.Click += (_, _) =>
+        {
+            if (_selectedCodeEntry is not null && !_selectedCodeEntry.IsDirectory)
+            {
+                InsertCodeRefRequested?.Invoke(this, (_selectedCodeEntry.Name, _selectedCodeEntry.FullPath));
+            }
+        };
 
         _lblCodeHint = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Vertical, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 6) };
         _lstCodeTree = new ListBoxControl { Dock = DockStyle.Fill, ItemHeight = 24, BorderStyle = BorderStyles.NoBorder };
@@ -224,7 +233,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         };
 
         codeLayout.Controls.Add(_cmbRepoFolders, 0, 0);
-        codeLayout.Controls.Add(WrapRow(_btnAttachCodeFolder, _btnOpenVsCode, _btnCreateLinkedTask), 0, 1);
+        codeLayout.Controls.Add(WrapRow(_btnAttachCodeFolder, _btnOpenVsCode, _btnCreateLinkedTask, _btnInsertRef), 0, 1);
         codeLayout.Controls.Add(_lblCodeHint, 0, 2);
         codeLayout.Controls.Add(_lstCodeTree, 0, 3);
         codeLayout.Controls.Add(_lblCodePreviewMeta, 0, 4);
@@ -291,6 +300,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
     public event EventHandler<Guid>? ItemNavigationRequested;
     public event EventHandler<Guid>? SpaceNavigationRequested;
     public event EventHandler<string>? CreateTaskForFileRequested;
+    public event EventHandler<(string FileName, string FullPath)>? InsertCodeRefRequested;
 
     public void ApplyTheme(MicaThemeManager theme)
     {
@@ -332,7 +342,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
                  {
                      _btnAssignSpace, _btnRemoveSpace, _btnAttachFile, _btnOpenFile,
                      _btnRelinkFile, _btnVerifyLinks, _btnAddRelation, _btnAddSpaceRelation,
-                     _btnAttachCodeFolder, _btnOpenVsCode,
+                     _btnAttachCodeFolder, _btnOpenVsCode, _btnInsertRef,
                      _btnSummarize, _btnSuggestTags, _btnDevPlan, _btnAskWorkspace
                  })
         {
@@ -437,6 +447,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _btnAttachCodeFolder.Text = loc.GetString("Code.AttachFolder");
         _btnOpenVsCode.Text = loc.GetString("Code.OpenVsCode");
         _btnCreateLinkedTask.Text = loc.GetString("Code.CreateLinkedTask");
+        _btnInsertRef.Text = loc.GetString("Code.InsertRef");
         _lblCodeHint.Text = loc.GetString("Code.NoFolderHint");
 
         _lblSpacesCap.Text = loc.GetString("Panel.SpacesSection");
@@ -723,6 +734,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _codeEntries = [];
         _selectedCodeEntry = null;
         _btnCreateLinkedTask.Enabled = false;
+        _btnInsertRef.Enabled = false;
 
         if (_cmbRepoFolders.SelectedItem is not RepoFolderChoice choice)
         {
@@ -789,6 +801,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
         _selectedCodeEntry = entry;
         _btnCreateLinkedTask.Enabled = !entry.IsDirectory;
+        _btnInsertRef.Enabled = !entry.IsDirectory && _selectedItem is not null && !_selectedItem.IsDeleted;
 
         if (entry.IsDirectory)
         {
@@ -805,10 +818,11 @@ public sealed class ContextAndAiPanel : XtraUserControl
             return;
         }
 
-        var suffix = preview.IsTruncated ? " (showing first 400 lines)" : string.Empty;
-        _lblCodePreviewMeta.Text = $"{preview.FileName} · {preview.Language} · {preview.TotalLineCount} lines{suffix}";
-        var numbered = preview.Lines.Select((line, idx) => $"{idx + 1,4} | {line}");
-        _rtfCodePreview.Text = string.Join(Environment.NewLine, numbered);
+        var symbols = _context.CodebaseInspector.ExtractSymbols(preview);
+        var symSuffix = symbols.Count > 0 ? $" · {symbols.Count} symbols ({string.Join(", ", symbols.Take(3).Select(s => s.Name))})" : string.Empty;
+        var truncSuffix = preview.IsTruncated ? " (400 lines)" : string.Empty;
+        _lblCodePreviewMeta.Text = $"{preview.FileName} · {preview.Language} · {preview.TotalLineCount}L{symSuffix}{truncSuffix}";
+        _rtfCodePreview.Rtf = MarkdownRtfRenderer.RenderSyntaxRtf(preview.Lines, _context.Theme.Current);
     }
 
     private async Task AttachCodeFolderAsync()
