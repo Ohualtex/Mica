@@ -30,12 +30,12 @@ public sealed record MicaPalette(
     public static MicaPalette CrystalCharcoalDark { get; } = new(
         IsDark: true,
         Canvas: ColorTranslator.FromHtml("#191A20"),
-        Sidebar: ColorTranslator.FromHtml("#202129"),
-        Card: ColorTranslator.FromHtml("#2A2C37"),
-        CardHover: ColorTranslator.FromHtml("#343746"),
-        Border: ColorTranslator.FromHtml("#353847"),
-        Text: ColorTranslator.FromHtml("#EDEFF6"),
-        Muted: ColorTranslator.FromHtml("#8692AC"),
+        Sidebar: ColorTranslator.FromHtml("#1F2028"),
+        Card: ColorTranslator.FromHtml("#282A36"),
+        CardHover: ColorTranslator.FromHtml("#323544"),
+        Border: ColorTranslator.FromHtml("#373B4C"),
+        Text: ColorTranslator.FromHtml("#F1F3FA"),
+        Muted: ColorTranslator.FromHtml("#9DA7BF"),
         Accent: ColorTranslator.FromHtml("#948EF0"),
         AccentText: ColorTranslator.FromHtml("#14162C"),
         Success: ColorTranslator.FromHtml("#5BB98C"),
@@ -44,14 +44,14 @@ public sealed record MicaPalette(
 
     public static MicaPalette CrystalCharcoalLight { get; } = new(
         IsDark: false,
-        Canvas: ColorTranslator.FromHtml("#F7F8FC"),
-        Sidebar: ColorTranslator.FromHtml("#EEF0F7"),
+        Canvas: ColorTranslator.FromHtml("#F6F7FB"),
+        Sidebar: ColorTranslator.FromHtml("#ECEFF7"),
         Card: ColorTranslator.FromHtml("#FFFFFF"),
-        CardHover: ColorTranslator.FromHtml("#E6E9F4"),
-        Border: ColorTranslator.FromHtml("#DCE0EE"),
-        Text: ColorTranslator.FromHtml("#181B2C"),
-        Muted: ColorTranslator.FromHtml("#68728C"),
-        Accent: ColorTranslator.FromHtml("#6A6CAF"),
+        CardHover: ColorTranslator.FromHtml("#E3E7F3"),
+        Border: ColorTranslator.FromHtml("#C9D0E2"),
+        Text: ColorTranslator.FromHtml("#16192A"),
+        Muted: ColorTranslator.FromHtml("#4F5973"),
+        Accent: ColorTranslator.FromHtml("#5D5FA8"),
         AccentText: ColorTranslator.FromHtml("#FFFFFF"),
         Success: ColorTranslator.FromHtml("#2E8B57"),
         Warning: ColorTranslator.FromHtml("#C87D18"),
@@ -143,6 +143,11 @@ public sealed class MicaThemeManager : IDisposable
             ApplyDevExpressBaseSkin(Current.IsDark);
             ThemeChanged?.Invoke(this, EventArgs.Empty);
         }
+    }
+
+    public void ApplyWindowChrome(Form form)
+    {
+        MicaWindowChrome.Apply(form, Current);
     }
 
     public void StyleFlatButton(SimpleButton button, bool accent = false, bool subtle = false)

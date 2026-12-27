@@ -24,7 +24,15 @@ public enum MicaGlyph
     AllItems,
     Unassigned,
     Detached,
-    Trash
+    Trash,
+    ViewGraph,
+    CodeRepo,
+    FileCode,
+    PdfExport,
+    ThemeDark,
+    ThemeLight,
+    OpenExternal,
+    WikiLink
 }
 
 /// <summary>
@@ -32,7 +40,7 @@ public enum MicaGlyph
 /// </summary>
 public static class MicaIcons
 {
-    public static Bitmap Render(MicaGlyph glyph, Color strokeColor, int size = 16, Color? accentOverride = null)
+    public static Bitmap Render(MicaGlyph glyph, Color strokeColor, int size = 18, Color? accentOverride = null)
     {
         var bmp = new Bitmap(size, size);
         using var g = Graphics.FromImage(bmp);
@@ -43,12 +51,14 @@ public static class MicaIcons
         var scale = size / 24f;
         g.ScaleTransform(scale, scale);
 
-        using var pen = new Pen(strokeColor, 1.85f)
+        var strokeWidth = size <= 16 ? 2.15f : 1.95f;
+        using var pen = new Pen(strokeColor, strokeWidth)
         {
             StartCap = LineCap.Round,
             EndCap = LineCap.Round,
             LineJoin = LineJoin.Round
         };
+        using var fillBrush = new SolidBrush(strokeColor);
 
         switch (glyph)
         {
@@ -68,9 +78,8 @@ public static class MicaIcons
                 g.DrawLine(pen, 14.5f, 14.5f, 20, 20);
                 break;
             case MicaGlyph.NewNote:
-                g.DrawLines(pen, [new PointF(14, 3), new PointF(6, 3), new PointF(5, 4), new PointF(5, 20), new PointF(6, 21), new PointF(18, 21), new PointF(19, 20), new PointF(19, 10)]);
-                g.DrawLine(pen, 13, 12, 20, 5);
-                g.DrawLine(pen, 17, 4, 21, 8);
+                g.DrawLines(pen, [new PointF(13.5f, 3.5f), new PointF(6, 3.5f), new PointF(5, 4.5f), new PointF(5, 19.5f), new PointF(6, 20.5f), new PointF(18, 20.5f), new PointF(19, 19.5f), new PointF(19, 11)]);
+                g.DrawLines(pen, [new PointF(11.5f, 13.5f), new PointF(11, 16), new PointF(13.5f, 15.5f), new PointF(20.5f, 8.5f), new PointF(18.5f, 6.5f), new PointF(11.5f, 13.5f)]);
                 break;
             case MicaGlyph.NewSpace:
                 DrawFolderOutline(g, pen);
@@ -78,8 +87,8 @@ public static class MicaIcons
                 g.DrawLine(pen, 9, 13.5f, 15, 13.5f);
                 break;
             case MicaGlyph.LinkFile:
-                g.DrawArc(pen, 11, 5, 8, 8, -110, 200);
-                g.DrawArc(pen, 5, 11, 8, 8, 70, 200);
+                g.DrawArc(pen, 10.5f, 4.5f, 9, 9, -120, 210);
+                g.DrawArc(pen, 4.5f, 10.5f, 9, 9, 60, 210);
                 g.DrawLine(pen, 9.5f, 14.5f, 14.5f, 9.5f);
                 break;
             case MicaGlyph.LinkFolder:
@@ -154,6 +163,57 @@ public static class MicaIcons
                 g.DrawLine(pen, 4.5f, 7, 19.5f, 7);
                 g.DrawLine(pen, 9.5f, 4, 14.5f, 4);
                 g.DrawLines(pen, [new PointF(6.5f, 7), new PointF(7.5f, 20), new PointF(16.5f, 20), new PointF(17.5f, 7)]);
+                break;
+            case MicaGlyph.ViewGraph:
+                g.DrawLine(pen, 7, 8, 17, 6.5f);
+                g.DrawLine(pen, 7, 8, 12, 17.5f);
+                g.DrawLine(pen, 17, 6.5f, 12, 17.5f);
+                g.FillEllipse(fillBrush, 3.8f, 4.8f, 6.4f, 6.4f);
+                g.FillEllipse(fillBrush, 14.2f, 3.3f, 6f, 6f);
+                g.FillEllipse(fillBrush, 9f, 14.5f, 6.2f, 6.2f);
+                break;
+            case MicaGlyph.CodeRepo:
+                DrawFolderOutline(g, pen);
+                g.DrawLines(pen, [new PointF(10.5f, 12), new PointF(8.5f, 14), new PointF(10.5f, 16)]);
+                g.DrawLines(pen, [new PointF(13.5f, 12), new PointF(15.5f, 14), new PointF(13.5f, 16)]);
+                break;
+            case MicaGlyph.FileCode:
+                DrawRoundedRect(g, pen, 4, 3, 16, 18, 2);
+                g.DrawLines(pen, [new PointF(10, 9.5f), new PointF(7.5f, 12), new PointF(10, 14.5f)]);
+                g.DrawLines(pen, [new PointF(14, 9.5f), new PointF(16.5f, 12), new PointF(14, 14.5f)]);
+                break;
+            case MicaGlyph.PdfExport:
+                DrawRoundedRect(g, pen, 4.5f, 3, 15, 18, 2);
+                g.DrawLine(pen, 8, 8.5f, 16, 8.5f);
+                g.DrawLine(pen, 8, 12, 16, 12);
+                g.DrawLine(pen, 8, 15.5f, 13, 15.5f);
+                g.FillEllipse(fillBrush, 15, 14.5f, 2.5f, 2.5f);
+                break;
+            case MicaGlyph.ThemeDark:
+                g.DrawArc(pen, 5, 4.5f, 14, 15, 120, 210);
+                g.DrawArc(pen, 9, 5.5f, 10, 12, 155, 160);
+                break;
+            case MicaGlyph.ThemeLight:
+                g.DrawEllipse(pen, 8, 8, 8, 8);
+                for (var i = 0; i < 8; i++)
+                {
+                    var angle = i * Math.PI / 4;
+                    var x1 = (float)(12 + Math.Cos(angle) * 6.4);
+                    var y1 = (float)(12 + Math.Sin(angle) * 6.4);
+                    var x2 = (float)(12 + Math.Cos(angle) * 9.2);
+                    var y2 = (float)(12 + Math.Sin(angle) * 9.2);
+                    g.DrawLine(pen, x1, y1, x2, y2);
+                }
+                break;
+            case MicaGlyph.OpenExternal:
+                g.DrawLines(pen, [new PointF(11, 5), new PointF(5, 5), new PointF(5, 19), new PointF(19, 19), new PointF(19, 13)]);
+                g.DrawLine(pen, 11.5f, 12.5f, 19.5f, 4.5f);
+                g.DrawLines(pen, [new PointF(14.5f, 4.5f), new PointF(19.5f, 4.5f), new PointF(19.5f, 9.5f)]);
+                break;
+            case MicaGlyph.WikiLink:
+                g.DrawLines(pen, [new PointF(8, 5), new PointF(5, 5), new PointF(5, 19), new PointF(8, 19)]);
+                g.DrawLines(pen, [new PointF(16, 5), new PointF(19, 5), new PointF(19, 19), new PointF(16, 19)]);
+                g.DrawLine(pen, 9, 12, 15, 12);
                 break;
         }
 
