@@ -51,19 +51,45 @@ jobs:
       - name: Publish Mica.WinForms (win-x64 self-contained)
         run: dotnet publish src/Mica.WinForms/Mica.WinForms.csproj -c Release -r win-x64 --self-contained true -o publish/win-x64
 
-      - name: Create release archive and checksums
+      - name: Create release archive, Windows installer and checksums
         shell: pwsh
         run: |
-          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.version_label }}" }
-          if ([string]::IsNullOrWhiteSpace($version)) { $version = "preview" }
+          $rawTag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.version_label }}" }
+          if ([string]::IsNullOrWhiteSpace($rawTag)) { $rawTag = "preview" }
+          $cleanVer = $rawTag.TrimStart('v')
+          if ($cleanVer -eq "preview") { $cleanVer = "0.0.0-preview" }
+
           New-Item -ItemType Directory -Path "artifacts" -Force | Out-Null
-          $zipName = "Mica-$version-win-x64.zip"
+          $zipName = "Mica-$rawTag-win-x64.zip"
           $zipPath = Join-Path "artifacts" $zipName
           Compress-Archive -Path "publish/win-x64/*" -DestinationPath $zipPath -Force
-          $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          Set-Content -Path "artifacts/SHA256SUMS.txt" -Value "$hash  $zipName"
-          "VERSION_TAG=$version" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
+          if (-not $iscc) {
+            $candidate = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            if (Test-Path $candidate) { $iscc = $candidate }
+          }
+          if (-not $iscc) {
+            choco install innosetup --no-progress -y | Out-Null
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+
+          & $iscc "/DAppVersion=$cleanVer" "installer\MicaSetup.iss"
+          $setupName = "Mica-v$cleanVer-Setup.exe"
+          $setupPath = Join-Path "artifacts" $setupName
+
+          $hashes = @()
+          foreach ($file in @($zipPath, $setupPath)) {
+            if (Test-Path $file) {
+              $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
+              $hashes += "$hash  $(Split-Path -Leaf $file)"
+            }
+          }
+          Set-Content -Path "artifacts/SHA256SUMS.txt" -Value ($hashes -join "`n")
+
+          "VERSION_TAG=$rawTag" | Out-File -FilePath $env:GITHUB_ENV -Append
           "ZIP_PATH=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "SETUP_PATH=$setupPath" | Out-File -FilePath $env:GITHUB_ENV -Append
 
       - name: Upload packaged build artifact
         uses: actions/upload-artifact@v4
@@ -79,28 +105,10 @@ jobs:
         run: |
           $tag = "${{ github.ref_name }}"
           $isPre = $tag.StartsWith("v0.") -or $tag.Contains("-")
-          $notes = @"
-          ## Mica $tag
-
-          Windows x64 self-contained package built and verified via GitHub Actions.
-
-          ### Highlights
-          - **Layered Architecture & Persistence:** Clean separation across ``Mica.Domain``, ``Mica.Data``, ``Mica.Services``, and ``Mica.WinForms``, backed by SQLite + EF Core.
-          - **Flexible Spaces & Safe Inheritance:** Single-parent Space hierarchy with cycle protection, multi-space item memberships, directed relations, and impact-previewed Space deletion.
-          - **Non-Copying Physical File Links:** Attach files and folders without duplicating bytes; missing targets surface as ``Detached`` until relinked.
-          - **Crystal Charcoal UI & Views:** System-aware Dark/Light theme, custom GDI+ vector icons, ``Ctrl+K`` Quick Switcher, Explorer drag-and-drop file linking, and interchangeable views (Empty, Editor, Table, Board).
-          - **Portability, Localization & BYOK AI:** Markdown (``.md``) import/export, ``EN``/``TR`` runtime switching, and Bring-Your-Own-Key AI (``Google Gemini`` / ``OpenAI Compatible``) with Windows DPAPI key encryption.
-
-          ### Package Contents
-          - ``Mica-$tag-win-x64.zip`` — Self-contained Windows x64 build (unzip and run ``Mica.WinForms.exe``)
-          - ``SHA256SUMS.txt`` — SHA-256 verification checksum
-          "@
-          $notesFile = Join-Path $env:RUNNER_TEMP "release_notes.md"
-          Set-Content -Path $notesFile -Value $notes -Encoding utf8
-          if ($tag -eq "v0.1.0") {
-            gh release create $tag $env:ZIP_PATH "artifacts/SHA256SUMS.txt" --title "v0.1.0 — Core Workspace & Crystal Charcoal UI Preview" --notes-file $notesFile --prerelease
-          } elseif ($isPre) {
-            gh release create $tag $env:ZIP_PATH "artifacts/SHA256SUMS.txt" --title $tag --generate-notes --prerelease
+          $assets = @($env:ZIP_PATH, "artifacts/SHA256SUMS.txt")
+          if (Test-Path $env:SETUP_PATH) { $assets = @($env:SETUP_PATH) + $assets }
+          if ($isPre) {
+            gh release create $tag @assets --title $tag --generate-notes --prerelease
           } else {
-            gh release create $tag $env:ZIP_PATH "artifacts/SHA256SUMS.txt" --title $tag --generate-notes
+            gh release create $tag @assets --title $tag --generate-notes
           }
