@@ -49,6 +49,8 @@ public interface IWorkspaceItemRepository : IRepository<WorkspaceItem>
 {
     Task<WorkspaceItem?> GetDetailedByIdAsync(Guid id, CancellationToken ct = default);
 
+    Task<IReadOnlyList<WorkspaceItem>> ListDetailedAllAsync(CancellationToken ct = default);
+
     Task<IReadOnlyList<WorkspaceItem>> GetBySpaceIdAsync(Guid spaceId, CancellationToken ct = default);
 
     Task<IReadOnlyList<WorkspaceItem>> GetUnassignedAsync(CancellationToken ct = default);
@@ -94,6 +96,8 @@ public interface IRelationRepository
     void RemoveItemRelation(ItemRelation relation);
 
     Task<IReadOnlyList<SpaceRelation>> GetSpaceRelationsAsync(Guid spaceId, CancellationToken ct = default);
+
+    Task<IReadOnlyList<SpaceRelation>> ListAllSpaceRelationsAsync(CancellationToken ct = default);
 
     Task<SpaceRelation?> FindSpaceRelationAsync(Guid sourceId, Guid targetId, string label, CancellationToken ct = default);
 

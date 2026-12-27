@@ -99,6 +99,15 @@ public sealed class EfWorkspaceItemRepository : EfRepository<WorkspaceItem>, IWo
             .Include(i => i.IncomingRelations).ThenInclude(r => r.SourceItem)
             .FirstOrDefaultAsync(i => i.Id == id, ct);
 
+    public async Task<IReadOnlyList<WorkspaceItem>> ListDetailedAllAsync(CancellationToken ct = default)
+        => await Set
+            .Include(i => i.SpaceItems).ThenInclude(si => si.Space)
+            .Include(i => i.FileLinks)
+            .Include(i => i.ItemTags).ThenInclude(it => it.Tag)
+            .Include(i => i.OutgoingRelations).ThenInclude(r => r.TargetItem)
+            .OrderByDescending(i => i.UpdatedAtUtc)
+            .ToListAsync(ct);
+
     public async Task<IReadOnlyList<WorkspaceItem>> GetBySpaceIdAsync(Guid spaceId, CancellationToken ct = default)
         => await Set
             .Where(i => i.SpaceItems.Any(si => si.SpaceId == spaceId))
@@ -193,6 +202,9 @@ public sealed class EfRelationRepository : IRelationRepository
         => await _context.SpaceRelations
             .Where(r => r.SourceSpaceId == spaceId || r.TargetSpaceId == spaceId)
             .ToListAsync(ct);
+
+    public async Task<IReadOnlyList<SpaceRelation>> ListAllSpaceRelationsAsync(CancellationToken ct = default)
+        => await _context.SpaceRelations.ToListAsync(ct);
 
     public async Task<SpaceRelation?> FindSpaceRelationAsync(Guid sourceId, Guid targetId, string label, CancellationToken ct = default)
     {
