@@ -12,7 +12,8 @@ public enum WorkspaceViewMode
 {
     Editor = 0,
     Grid = 1,
-    Board = 2
+    Board = 2,
+    Graph = 3
 }
 
 /// <summary>

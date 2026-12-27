@@ -6,13 +6,14 @@ using DevExpress.XtraTab;
 using Mica.Domain.Contracts;
 using Mica.Domain.Entities;
 using Mica.Domain.Enums;
+using Mica.Services.CodeWorkspace;
 using Mica.WinForms.Dialogs;
 using Mica.WinForms.Infrastructure;
 
 namespace Mica.WinForms.Controls;
 
 /// <summary>
-/// Collapsible right-hand inspector with spacious Crystal Charcoal cards, clickable item/space relations, file relinking, and BYOK AI.
+/// Collapsible right-hand inspector with Context/Files, live VS Code Codebase Explorer, BYOK AI Dev Planner, and Activity Log.
 /// </summary>
 public sealed class ContextAndAiPanel : XtraUserControl
 {
@@ -31,9 +32,15 @@ public sealed class ContextAndAiPanel : XtraUserControl
         public override string ToString() => Summary;
     }
 
+    private sealed record RepoFolderChoice(string RootPath, string DisplayName)
+    {
+        public override string ToString() => DisplayName;
+    }
+
     private readonly WorkspaceShellContext _context;
     private readonly XtraTabControl _tabs;
     private readonly XtraTabPage _tabContext;
+    private readonly XtraTabPage _tabCodebase;
     private readonly XtraTabPage _tabAi;
     private readonly XtraTabPage _tabLogs;
 
@@ -63,9 +70,23 @@ public sealed class ContextAndAiPanel : XtraUserControl
     private readonly ListBoxControl _lstSpaceRelations;
     private readonly SimpleButton _btnAddSpaceRelation;
 
+    // Codebase Explorer controls
+    private readonly ComboBoxEdit _cmbRepoFolders;
+    private readonly SimpleButton _btnAttachCodeFolder;
+    private readonly SimpleButton _btnOpenVsCode;
+    private readonly SimpleButton _btnCreateLinkedTask;
+    private readonly LabelControl _lblCodeHint;
+    private readonly ListBoxControl _lstCodeTree;
+    private readonly LabelControl _lblCodePreviewMeta;
+    private readonly RichTextBox _rtfCodePreview;
+    private List<CodeTreeEntry> _codeEntries = [];
+    private CodeTreeEntry? _selectedCodeEntry;
+    private bool _suppressRepoSelection;
+
     private readonly LabelControl _lblAiHint;
     private readonly SimpleButton _btnSummarize;
     private readonly SimpleButton _btnSuggestTags;
+    private readonly SimpleButton _btnDevPlan;
     private readonly TextEdit _txtAskPrompt;
     private readonly SimpleButton _btnAskWorkspace;
     private readonly CheckedListBoxControl _chkSuggestedTags;
@@ -84,6 +105,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
         _tabs = new XtraTabControl { Dock = DockStyle.Fill, BorderStyle = BorderStyles.NoBorder };
         _tabContext = new XtraTabPage();
+        _tabCodebase = new XtraTabPage();
         _tabAi = new XtraTabPage();
         _tabLogs = new XtraTabPage();
 
@@ -152,7 +174,64 @@ public sealed class ContextAndAiPanel : XtraUserControl
         ctxScroll.Controls.Add(ctxStack);
         _tabContext.Controls.Add(ctxScroll);
 
-        // --- Tab 2: AI Assistant (BYOK) ---
+        // --- Tab 2: Codebase Explorer (VS Code Bridge) ---
+        var codeLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            Padding = new Padding(10),
+            ColumnCount = 1,
+            RowCount = 6
+        };
+        codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        codeLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 48f));
+        codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        codeLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 52f));
+
+        _cmbRepoFolders = new ComboBoxEdit { Dock = DockStyle.Fill };
+        _cmbRepoFolders.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
+        _cmbRepoFolders.SelectedIndexChanged += (_, _) =>
+        {
+            if (!_suppressRepoSelection)
+            {
+                LoadSelectedRepoTree();
+            }
+        };
+
+        _btnAttachCodeFolder = new SimpleButton { Size = new Size(106, 26) };
+        _btnOpenVsCode = new SimpleButton { Size = new Size(86, 26) };
+        _btnCreateLinkedTask = new SimpleButton { Size = new Size(118, 26), Enabled = false };
+        _btnAttachCodeFolder.Click += async (_, _) => await AttachCodeFolderAsync();
+        _btnOpenVsCode.Click += (_, _) => OpenCurrentCodeInVsCode();
+        _btnCreateLinkedTask.Click += (_, _) => CreateLinkedTaskFromSelectedCodeFile();
+
+        _lblCodeHint = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Vertical, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 6) };
+        _lstCodeTree = new ListBoxControl { Dock = DockStyle.Fill, ItemHeight = 24, BorderStyle = BorderStyles.NoBorder };
+        _lstCodeTree.DrawItem += OnDrawCodeTreeItem;
+        _lstCodeTree.SelectedIndexChanged += (_, _) => PreviewSelectedCodeEntry();
+
+        _lblCodePreviewMeta = new LabelControl { Dock = DockStyle.Fill, Margin = new Padding(0, 6, 0, 4) };
+        _lblCodePreviewMeta.Appearance.Font = new Font("Segoe UI Semibold", 8.5f);
+        _rtfCodePreview = new RichTextBox
+        {
+            Dock = DockStyle.Fill,
+            BorderStyle = System.Windows.Forms.BorderStyle.None,
+            ReadOnly = true,
+            WordWrap = false,
+            Font = new Font("Consolas", 8.75f),
+            ScrollBars = RichTextBoxScrollBars.Both
+        };
+
+        codeLayout.Controls.Add(_cmbRepoFolders, 0, 0);
+        codeLayout.Controls.Add(WrapRow(_btnAttachCodeFolder, _btnOpenVsCode, _btnCreateLinkedTask), 0, 1);
+        codeLayout.Controls.Add(_lblCodeHint, 0, 2);
+        codeLayout.Controls.Add(_lstCodeTree, 0, 3);
+        codeLayout.Controls.Add(_lblCodePreviewMeta, 0, 4);
+        codeLayout.Controls.Add(_rtfCodePreview, 0, 5);
+        _tabCodebase.Controls.Add(codeLayout);
+
+        // --- Tab 3: AI Assistant (BYOK) ---
         var aiLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -168,11 +247,13 @@ public sealed class ContextAndAiPanel : XtraUserControl
         aiLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _lblAiHint = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Vertical, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6) };
-        _btnSummarize = new SimpleButton { Size = new Size(125, 28) };
-        _btnSuggestTags = new SimpleButton { Size = new Size(125, 28) };
+        _btnSummarize = new SimpleButton { Size = new Size(106, 28) };
+        _btnSuggestTags = new SimpleButton { Size = new Size(106, 28) };
+        _btnDevPlan = new SimpleButton { Size = new Size(92, 28) };
         _btnSummarize.Click += async (_, _) => await RunAiTaskAsync(AiTaskKind.Summarize);
         _btnSuggestTags.Click += async (_, _) => await RunAiTaskAsync(AiTaskKind.SuggestMetadata);
-        var aiActionRow = WrapRow(_btnSummarize, _btnSuggestTags);
+        _btnDevPlan.Click += async (_, _) => await RunDevPlanAiAsync();
+        var aiActionRow = WrapRow(_btnSummarize, _btnSuggestTags, _btnDevPlan);
 
         _txtAskPrompt = new TextEdit { Dock = DockStyle.Fill };
         _btnAskWorkspace = new SimpleButton { Size = new Size(112, 26) };
@@ -198,23 +279,25 @@ public sealed class ContextAndAiPanel : XtraUserControl
         aiLayout.Controls.Add(_btnApplyTags, 0, 5);
         _tabAi.Controls.Add(aiLayout);
 
-        // --- Tab 3: Activity Log ---
+        // --- Tab 4: Activity Log ---
         _lstActivityLogs = new ListBoxControl { Dock = DockStyle.Fill, BorderStyle = BorderStyles.NoBorder };
         _tabLogs.Controls.Add(_lstActivityLogs);
 
-        _tabs.TabPages.AddRange([_tabContext, _tabAi, _tabLogs]);
+        _tabs.TabPages.AddRange([_tabContext, _tabCodebase, _tabAi, _tabLogs]);
         Controls.Add(_tabs);
     }
 
     public event EventHandler? WorkspaceMutated;
     public event EventHandler<Guid>? ItemNavigationRequested;
     public event EventHandler<Guid>? SpaceNavigationRequested;
+    public event EventHandler<string>? CreateTaskForFileRequested;
 
     public void ApplyTheme(MicaThemeManager theme)
     {
         var p = theme.Current;
         BackColor = p.Sidebar;
         _tabContext.BackColor = p.Sidebar;
+        _tabCodebase.BackColor = p.Sidebar;
         _tabAi.BackColor = p.Sidebar;
         _tabLogs.BackColor = p.Sidebar;
 
@@ -223,7 +306,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
             card.BackColor = p.Canvas;
         }
 
-        foreach (var lbl in new[] { _lblSpacesCap, _lblFilesCap, _lblRelationsCap, _lblSpaceRelationsCap, _lblAiHint })
+        foreach (var lbl in new[] { _lblSpacesCap, _lblFilesCap, _lblRelationsCap, _lblSpaceRelationsCap, _lblAiHint, _lblCodeHint, _lblCodePreviewMeta })
         {
             lbl.Appearance.ForeColor = p.Muted;
             lbl.Appearance.Options.UseForeColor = true;
@@ -233,10 +316,15 @@ public sealed class ContextAndAiPanel : XtraUserControl
         theme.StyleListBox(_lstFiles, p.Canvas);
         theme.StyleListBox(_lstRelations, p.Canvas);
         theme.StyleListBox(_lstSpaceRelations, p.Canvas);
+        theme.StyleListBox(_lstCodeTree, p.Canvas);
         theme.StyleListBox(_lstActivityLogs, p.Sidebar);
         theme.StyleListBox(_chkSuggestedTags, p.Canvas);
 
+        _rtfCodePreview.BackColor = p.Canvas;
+        _rtfCodePreview.ForeColor = p.Text;
+
         theme.StyleComboBox(_cmbAvailableSpaces, p.Card);
+        theme.StyleComboBox(_cmbRepoFolders, p.Card);
         theme.StyleTextEdit(_txtAskPrompt, p.Canvas);
         theme.StyleMemoEdit(_memoAiOutput, p.Canvas);
 
@@ -244,13 +332,16 @@ public sealed class ContextAndAiPanel : XtraUserControl
                  {
                      _btnAssignSpace, _btnRemoveSpace, _btnAttachFile, _btnOpenFile,
                      _btnRelinkFile, _btnVerifyLinks, _btnAddRelation, _btnAddSpaceRelation,
-                     _btnSummarize, _btnSuggestTags, _btnAskWorkspace
+                     _btnAttachCodeFolder, _btnOpenVsCode,
+                     _btnSummarize, _btnSuggestTags, _btnDevPlan, _btnAskWorkspace
                  })
         {
             theme.StyleFlatButton(btn);
         }
 
+        theme.StyleFlatButton(_btnCreateLinkedTask, accent: true);
         theme.StyleFlatButton(_btnApplyTags, accent: true);
+        _lstCodeTree.Invalidate();
     }
 
     public async Task RefreshAsync(WorkspaceItem? selectedItem, Guid? activeSpaceId)
@@ -332,13 +423,21 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _btnSummarize.Enabled = hasItem;
         _btnSuggestTags.Enabled = hasItem;
         _btnAddSpaceRelation.Enabled = activeSpaceId.HasValue;
+
+        await RefreshCodebaseFoldersAsync();
     }
 
     public void ApplyLocalization(ILocalizationService loc)
     {
         _tabContext.Text = loc.GetString("Panel.ContextTab");
+        _tabCodebase.Text = loc.GetString("Panel.CodebaseTab");
         _tabAi.Text = loc.GetString("Panel.AiTab");
         _tabLogs.Text = loc.GetString("Panel.ActivityTab");
+
+        _btnAttachCodeFolder.Text = loc.GetString("Code.AttachFolder");
+        _btnOpenVsCode.Text = loc.GetString("Code.OpenVsCode");
+        _btnCreateLinkedTask.Text = loc.GetString("Code.CreateLinkedTask");
+        _lblCodeHint.Text = loc.GetString("Code.NoFolderHint");
 
         _lblSpacesCap.Text = loc.GetString("Panel.SpacesSection");
         _btnAssignSpace.Text = loc.GetString("Panel.AddToSpace");
@@ -359,6 +458,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _lblAiHint.Text = loc.GetString("Ai.NoKeyHint");
         _btnSummarize.Text = loc.GetString("Ai.Summarize");
         _btnSuggestTags.Text = loc.GetString("Ai.SuggestTags");
+        _btnDevPlan.Text = loc.GetString("Ai.DevPlan");
         _txtAskPrompt.Properties.NullValuePrompt = loc.GetString("Ai.PromptPlaceholder");
         _btnAskWorkspace.Text = loc.GetString("Ai.Ask");
         _btnApplyTags.Text = loc.GetString("Ai.ApplySelected");
@@ -580,6 +680,206 @@ public sealed class ContextAndAiPanel : XtraUserControl
         }
     }
 
+    private async Task RefreshCodebaseFoldersAsync()
+    {
+        var allLinks = await _context.FileLinks.ListAllAsync();
+        var dirs = allLinks
+            .Where(f => f.IsDirectory)
+            .GroupBy(f => f.OriginalPath, StringComparer.OrdinalIgnoreCase)
+            .Select(g => g.First())
+            .OrderBy(f => f.DisplayName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var prevPath = (_cmbRepoFolders.SelectedItem as RepoFolderChoice)?.RootPath;
+
+        _suppressRepoSelection = true;
+        try
+        {
+            _cmbRepoFolders.Properties.Items.Clear();
+            foreach (var d in dirs)
+            {
+                _cmbRepoFolders.Properties.Items.Add(new RepoFolderChoice(d.OriginalPath, $"{d.DisplayName}  ({d.OriginalPath})"));
+            }
+
+            if (dirs.Count > 0)
+            {
+                var idx = prevPath is not null
+                    ? dirs.FindIndex(d => string.Equals(d.OriginalPath, prevPath, StringComparison.OrdinalIgnoreCase))
+                    : 0;
+                _cmbRepoFolders.SelectedIndex = idx >= 0 ? idx : 0;
+            }
+        }
+        finally
+        {
+            _suppressRepoSelection = false;
+        }
+
+        LoadSelectedRepoTree();
+    }
+
+    private void LoadSelectedRepoTree()
+    {
+        _lstCodeTree.Items.Clear();
+        _codeEntries = [];
+        _selectedCodeEntry = null;
+        _btnCreateLinkedTask.Enabled = false;
+
+        if (_cmbRepoFolders.SelectedItem is not RepoFolderChoice choice)
+        {
+            _lblCodeHint.Visible = true;
+            _lblCodePreviewMeta.Text = string.Empty;
+            _rtfCodePreview.Text = string.Empty;
+            return;
+        }
+
+        _lblCodeHint.Visible = false;
+        _codeEntries = _context.CodebaseInspector.ScanDirectoryTree(choice.RootPath).ToList();
+        foreach (var entry in _codeEntries)
+        {
+            _lstCodeTree.Items.Add(entry);
+        }
+
+        _lblCodePreviewMeta.Text = $"{choice.RootPath} ({_codeEntries.Count} entries)";
+        _rtfCodePreview.Text = _codeEntries.Count == 0
+            ? "No readable source files found in this folder."
+            : "Select a file above to inspect its contents without modifying or copying it.";
+    }
+
+    private void OnDrawCodeTreeItem(object? sender, ListBoxDrawItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= _codeEntries.Count)
+        {
+            return;
+        }
+
+        var entry = _codeEntries[e.Index];
+        var p = _context.Theme.Current;
+        var selected = (e.State & DrawItemState.Selected) != 0;
+
+        e.Cache.FillRectangle(selected ? p.CardHover : p.Canvas, e.Bounds);
+
+        var indent = entry.Depth * 14 + 6;
+        var glyph = entry.IsDirectory ? MicaGlyph.CodeRepo : MicaGlyph.FileCode;
+        var iconColor = entry.IsDirectory ? p.Accent : (selected ? p.Accent : p.Muted);
+
+        using (var icon = MicaIcons.Render(glyph, iconColor, 14, p.Accent))
+        {
+            e.Graphics.DrawImage(icon, e.Bounds.X + indent, e.Bounds.Y + (e.Bounds.Height - 14) / 2, 14, 14);
+        }
+
+        using var font = new Font("Segoe UI", 8.75f, entry.IsDirectory ? FontStyle.Bold : FontStyle.Regular);
+        var textRect = new Rectangle(e.Bounds.X + indent + 20, e.Bounds.Y, Math.Max(40, e.Bounds.Width - indent - 26), e.Bounds.Height);
+        TextRenderer.DrawText(
+            e.Graphics,
+            entry.Name,
+            font,
+            textRect,
+            selected ? p.Accent : p.Text,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        e.Handled = true;
+    }
+
+    private void PreviewSelectedCodeEntry()
+    {
+        if (_lstCodeTree.SelectedItem is not CodeTreeEntry entry)
+        {
+            return;
+        }
+
+        _selectedCodeEntry = entry;
+        _btnCreateLinkedTask.Enabled = !entry.IsDirectory;
+
+        if (entry.IsDirectory)
+        {
+            _lblCodePreviewMeta.Text = $"{entry.RelativePath}/";
+            _rtfCodePreview.Text = $"Directory: {entry.FullPath}";
+            return;
+        }
+
+        var preview = _context.CodebaseInspector.ReadCodePreview(entry.FullPath);
+        if (preview.IsBinary)
+        {
+            _lblCodePreviewMeta.Text = $"{preview.FileName} · Binary";
+            _rtfCodePreview.Text = "Binary file preview is skipped. Use 'VS Code' or 'Open' to launch externally.";
+            return;
+        }
+
+        var suffix = preview.IsTruncated ? " (showing first 400 lines)" : string.Empty;
+        _lblCodePreviewMeta.Text = $"{preview.FileName} · {preview.Language} · {preview.TotalLineCount} lines{suffix}";
+        var numbered = preview.Lines.Select((line, idx) => $"{idx + 1,4} | {line}");
+        _rtfCodePreview.Text = string.Join(Environment.NewLine, numbered);
+    }
+
+    private async Task AttachCodeFolderAsync()
+    {
+        using var dlg = new FolderBrowserDialog();
+        if (dlg.ShowDialog(this) != DialogResult.OK || string.IsNullOrWhiteSpace(dlg.SelectedPath))
+        {
+            return;
+        }
+
+        try
+        {
+            await _context.FileLinkService.AttachPhysicalPathAsync(dlg.SelectedPath, _selectedItem?.Id, _activeSpaceId);
+            WorkspaceMutated?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowError(this, Text, ex);
+        }
+    }
+
+    private void OpenCurrentCodeInVsCode()
+    {
+        var target = _selectedCodeEntry?.FullPath
+            ?? (_cmbRepoFolders.SelectedItem as RepoFolderChoice)?.RootPath;
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            MicaDialogs.ShowInfo(this, _context.Localization.GetString("Code.OpenVsCode"), "Attach a project folder first.");
+            return;
+        }
+
+        if (!CodebaseInspectorService.TryOpenInVsCode(target, out var msg))
+        {
+            MicaDialogs.ShowWarning(this, _context.Localization.GetString("Code.OpenVsCode"), msg);
+        }
+    }
+
+    private void CreateLinkedTaskFromSelectedCodeFile()
+    {
+        if (_selectedCodeEntry is null || _selectedCodeEntry.IsDirectory)
+        {
+            return;
+        }
+
+        CreateTaskForFileRequested?.Invoke(this, _selectedCodeEntry.FullPath);
+    }
+
+    private async Task RunDevPlanAiAsync()
+    {
+        var codeSummary = _codeEntries.Count == 0
+            ? "No codebase folder linked yet."
+            : string.Join(", ", _codeEntries.Where(e => !e.IsDirectory).Take(25).Select(e => e.RelativePath));
+
+        var prompt =
+            $"Analyze the current workspace items, relations, and linked codebase files ({codeSummary}). " +
+            "Propose a structured developer action plan with concrete next tasks and suggest tags or architectural links.";
+
+        await ExecuteAiBusyAsync(async () =>
+        {
+            var response = await _context.AiService.AskWorkspaceAsync(
+                _context.Preferences.AiProvider,
+                prompt,
+                _activeSpaceId,
+                _context.Preferences.AiModel,
+                _context.Preferences.AiCustomEndpoint);
+
+            _memoAiOutput.Text = response.Content;
+            PopulateSuggestedTags(response);
+        });
+    }
+
     private async Task RunAiTaskAsync(AiTaskKind taskKind)
     {
         if (_selectedItem is null)
@@ -632,6 +932,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         UseWaitCursor = true;
         _btnSummarize.Enabled = false;
         _btnSuggestTags.Enabled = false;
+        _btnDevPlan.Enabled = false;
         _btnAskWorkspace.Enabled = false;
         try
         {
@@ -647,6 +948,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
             var hasItem = _selectedItem is not null && !_selectedItem.IsDeleted;
             _btnSummarize.Enabled = hasItem;
             _btnSuggestTags.Enabled = hasItem;
+            _btnDevPlan.Enabled = true;
             _btnAskWorkspace.Enabled = true;
         }
     }

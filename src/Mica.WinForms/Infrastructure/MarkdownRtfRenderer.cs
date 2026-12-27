@@ -124,6 +124,22 @@ public static class MarkdownRtfRenderer
         var i = 0;
         while (i < text.Length)
         {
+            if (i + 1 < text.Length && text[i] == '[' && text[i + 1] == '[')
+            {
+                var end = text.IndexOf("]]", i + 2, StringComparison.Ordinal);
+                if (end > i + 2)
+                {
+                    var inner = text[(i + 2)..end];
+                    var pipeIdx = inner.IndexOf('|');
+                    var display = pipeIdx > 0 ? inner[(pipeIdx + 1)..] : inner;
+                    sb.Append(@"\cf3\ul ");
+                    AppendEscapedText(sb, display.Trim());
+                    sb.Append(@"\ulnone\cf1 ");
+                    i = end + 2;
+                    continue;
+                }
+            }
+
             if (i + 1 < text.Length && text[i] == '*' && text[i + 1] == '*')
             {
                 var end = text.IndexOf("**", i + 2, StringComparison.Ordinal);

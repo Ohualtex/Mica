@@ -1,0 +1,717 @@
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using DevExpress.XtraEditors;
+using Mica.Domain.Contracts;
+using Mica.Domain.Entities;
+using Mica.Domain.Enums;
+using Mica.WinForms.Infrastructure;
+
+namespace Mica.WinForms.Views;
+
+/// <summary>
+/// Interactive Obsidian-style relational graph visualizing Spaces, Notes/Tasks, linked Code Files, and semantic edges.
+/// </summary>
+public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
+{
+    public enum GraphNodeKind
+    {
+        Space,
+        Note,
+        Task,
+        FileLink
+    }
+
+    private sealed class GraphNode
+    {
+        public string Key { get; init; } = string.Empty;
+        public Guid EntityId { get; init; }
+        public GraphNodeKind Kind { get; init; }
+        public string Label { get; init; } = string.Empty;
+        public string Subtitle { get; init; } = string.Empty;
+        public string? FilePath { get; init; }
+        public bool IsWarning { get; init; }
+        public bool IsDone { get; init; }
+        public float X { get; set; }
+        public float Y { get; set; }
+        public float Radius { get; init; }
+    }
+
+    private sealed record GraphEdge(
+        GraphNode From,
+        GraphNode To,
+        string Label,
+        bool IsDashed,
+        bool IsAccent);
+
+    private sealed class GraphCanvas : Control
+    {
+        public GraphCanvas()
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.UserPaint |
+                ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.ResizeRedraw,
+                true);
+        }
+    }
+
+    private readonly Panel _topBar;
+    private readonly Panel _topDivider;
+    private readonly MicaIconButton _btnScopeToggle;
+    private readonly MicaIconButton _btnFilesToggle;
+    private readonly MicaIconButton _btnRelayout;
+    private readonly LabelControl _lblStats;
+    private readonly LabelControl _lblHint;
+    private readonly GraphCanvas _canvas;
+
+    private readonly List<GraphNode> _nodes = [];
+    private readonly List<GraphEdge> _edges = [];
+
+    private IReadOnlyList<Space> _spaces = [];
+    private IReadOnlyList<SpaceRelation> _spaceRelations = [];
+    private IReadOnlyList<WorkspaceItem> _allItems = [];
+    private HashSet<Guid> _visibleScopeIds = [];
+    private Guid? _selectedItemId;
+
+    private MicaThemeManager? _theme;
+    private ILocalizationService? _loc;
+    private bool _scopeOnly;
+    private bool _showFiles = true;
+
+    private float _zoom = 1.0f;
+    private PointF _pan = new(0, 0);
+    private GraphNode? _hoveredNode;
+    private GraphNode? _draggingNode;
+    private bool _isPanning;
+    private Point _lastMouse;
+    private Point _mouseDownPoint;
+
+    public GraphViewControl()
+    {
+        Dock = DockStyle.Fill;
+
+        _topBar = new Panel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(16, 6, 16, 6) };
+        _topDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
+
+        var leftControls = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
+        _btnScopeToggle = new MicaIconButton { Size = new Size(118, 28), BadgeText = "All Workspace", Margin = new Padding(0, 0, 6, 0) };
+        _btnFilesToggle = new MicaIconButton { Size = new Size(106, 28), BadgeText = "Files: On", IsActive = true, Margin = new Padding(0, 0, 6, 0) };
+        _btnRelayout = new MicaIconButton { Size = new Size(92, 28), BadgeText = "Relayout", Margin = new Padding(0, 0, 10, 0) };
+
+        _btnScopeToggle.Click += (_, _) =>
+        {
+            _scopeOnly = !_scopeOnly;
+            UpdateHeaderLabels();
+            RebuildGraph(relayout: true);
+        };
+        _btnFilesToggle.Click += (_, _) =>
+        {
+            _showFiles = !_showFiles;
+            _btnFilesToggle.IsActive = _showFiles;
+            UpdateHeaderLabels();
+            RebuildGraph(relayout: true);
+        };
+        _btnRelayout.Click += (_, _) =>
+        {
+            _zoom = 1.0f;
+            _pan = new PointF(0, 0);
+            RebuildGraph(relayout: true);
+        };
+
+        _lblStats = new LabelControl { Padding = new Padding(4, 6, 0, 0) };
+        _lblStats.Appearance.Font = new Font("Segoe UI Semibold", 8.75f);
+
+        leftControls.Controls.AddRange([_btnScopeToggle, _btnFilesToggle, _btnRelayout, _lblStats]);
+
+        _lblHint = new LabelControl { Dock = DockStyle.Right, Padding = new Padding(0, 6, 0, 0) };
+        _lblHint.Appearance.Font = new Font("Segoe UI", 8.5f);
+
+        _topBar.Controls.Add(leftControls);
+        _topBar.Controls.Add(_lblHint);
+
+        _canvas = new GraphCanvas { Dock = DockStyle.Fill, Cursor = Cursors.Hand };
+        _canvas.Paint += OnCanvasPaint;
+        _canvas.MouseDown += OnCanvasMouseDown;
+        _canvas.MouseMove += OnCanvasMouseMove;
+        _canvas.MouseUp += OnCanvasMouseUp;
+        _canvas.MouseWheel += OnCanvasMouseWheel;
+        _canvas.DoubleClick += OnCanvasDoubleClick;
+        _canvas.Resize += (_, _) => _canvas.Invalidate();
+
+        Controls.Add(_canvas);
+        Controls.Add(_topDivider);
+        Controls.Add(_topBar);
+    }
+
+    public WorkspaceViewMode ViewMode => WorkspaceViewMode.Graph;
+
+    public Control AsControl => this;
+
+    public event EventHandler<Guid>? ItemSelected;
+    public event EventHandler<Guid>? ItemActivated;
+    public event EventHandler<Guid>? SpaceActivated;
+    public event EventHandler<string>? FileOpenRequested;
+
+    public void BindWorkspaceGraph(
+        IReadOnlyList<Space> spaces,
+        IReadOnlyList<SpaceRelation> spaceRelations,
+        IReadOnlyList<WorkspaceItem> allItems,
+        IReadOnlyList<WorkspaceItemRow> scopedRows,
+        WorkspaceItem? selectedItem)
+    {
+        _spaces = spaces;
+        _spaceRelations = spaceRelations;
+        _allItems = allItems;
+        _visibleScopeIds = scopedRows.Select(r => r.Id).ToHashSet();
+        _selectedItemId = selectedItem?.Id;
+        RebuildGraph(relayout: _nodes.Count == 0 || _nodes.Count != EstimateNodeCount());
+    }
+
+    public void BindItems(IReadOnlyList<WorkspaceItemRow> rows, WorkspaceItem? selectedItem)
+    {
+        _visibleScopeIds = rows.Select(r => r.Id).ToHashSet();
+        _selectedItemId = selectedItem?.Id;
+        _canvas.Invalidate();
+    }
+
+    public void ApplyTheme(MicaThemeManager theme)
+    {
+        _theme = theme;
+        var p = theme.Current;
+        BackColor = p.Canvas;
+        _topBar.BackColor = p.Sidebar;
+        _topDivider.BackColor = p.Border;
+        _canvas.BackColor = p.Canvas;
+        _lblStats.Appearance.ForeColor = p.Muted;
+        _lblStats.Appearance.Options.UseForeColor = true;
+        _lblHint.Appearance.ForeColor = p.Muted;
+        _lblHint.Appearance.Options.UseForeColor = true;
+
+        _btnScopeToggle.ApplyTheme(p);
+        _btnFilesToggle.ApplyTheme(p);
+        _btnRelayout.ApplyTheme(p);
+        _canvas.Invalidate();
+    }
+
+    public void ApplyLocalization(ILocalizationService localization)
+    {
+        _loc = localization;
+        UpdateHeaderLabels();
+    }
+
+    private void UpdateHeaderLabels()
+    {
+        var tr = _loc?.CurrentLanguage == "tr";
+        _btnScopeToggle.IsActive = _scopeOnly;
+        _btnScopeToggle.BadgeText = _scopeOnly
+            ? (tr ? "Aktif Kapsam" : "Active Scope")
+            : (tr ? "Tüm Çalışma Alanı" : "All Workspace");
+        _btnFilesToggle.BadgeText = _showFiles
+            ? (tr ? "Dosyalar: Açık" : "Files: On")
+            : (tr ? "Dosyalar: Gizli" : "Files: Off");
+        _btnRelayout.BadgeText = tr ? "Yeniden Diz" : "Relayout";
+        _lblHint.Text = tr
+            ? "Sürükle: Taşı/Kaydır  •  Tekerlek: Yakınlaştır  •  Çift tık: Aç"
+            : "Drag: Move/Pan  •  Wheel: Zoom  •  Double-click: Open";
+
+        if (_theme is not null)
+        {
+            _btnScopeToggle.ApplyTheme(_theme.Current);
+            _btnFilesToggle.ApplyTheme(_theme.Current);
+            _btnRelayout.ApplyTheme(_theme.Current);
+        }
+    }
+
+    private int EstimateNodeCount() => _spaces.Count + _allItems.Count;
+
+    private void RebuildGraph(bool relayout)
+    {
+        var previousPositions = _nodes.ToDictionary(n => n.Key, n => new PointF(n.X, n.Y));
+        _nodes.Clear();
+        _edges.Clear();
+
+        var itemsToRender = _scopeOnly && _visibleScopeIds.Count > 0
+            ? _allItems.Where(i => _visibleScopeIds.Contains(i.Id)).ToList()
+            : _allItems.ToList();
+
+        var spaceNodeMap = new Dictionary<Guid, GraphNode>();
+        var itemNodeMap = new Dictionary<Guid, GraphNode>();
+        var fileNodeMap = new Dictionary<string, GraphNode>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var space in _spaces)
+        {
+            if (_scopeOnly && itemsToRender.Count > 0 && !itemsToRender.Any(i => i.SpaceItems.Any(si => si.SpaceId == space.Id)))
+            {
+                continue;
+            }
+
+            var node = new GraphNode
+            {
+                Key = $"space:{space.Id}",
+                EntityId = space.Id,
+                Kind = GraphNodeKind.Space,
+                Label = space.Name,
+                Subtitle = string.IsNullOrWhiteSpace(space.Description) ? "Space" : space.Description,
+                Radius = 21f
+            };
+            spaceNodeMap[space.Id] = node;
+            _nodes.Add(node);
+        }
+
+        foreach (var item in itemsToRender)
+        {
+            var kind = item.IsTaskEnabled ? GraphNodeKind.Task : GraphNodeKind.Note;
+            var node = new GraphNode
+            {
+                Key = $"item:{item.Id}",
+                EntityId = item.Id,
+                Kind = kind,
+                Label = item.Title,
+                Subtitle = item.IsTaskEnabled ? $"{item.TaskStatus} · {item.Priority}" : "Note",
+                IsDone = item.IsTaskEnabled && item.TaskStatus == WorkTaskStatus.Done,
+                Radius = item.IsTaskEnabled ? 15f : 14f
+            };
+            itemNodeMap[item.Id] = node;
+            _nodes.Add(node);
+
+            if (_showFiles)
+            {
+                foreach (var link in item.FileLinks)
+                {
+                    var fKey = $"file:{link.OriginalPath}";
+                    if (!fileNodeMap.TryGetValue(fKey, out var fileNode))
+                    {
+                        fileNode = new GraphNode
+                        {
+                            Key = fKey,
+                            EntityId = link.Id,
+                            Kind = GraphNodeKind.FileLink,
+                            Label = link.DisplayName,
+                            Subtitle = link.OriginalPath,
+                            FilePath = link.OriginalPath,
+                            IsWarning = link.Status == FileLinkStatus.Detached,
+                            Radius = 11.5f
+                        };
+                        fileNodeMap[fKey] = fileNode;
+                        _nodes.Add(fileNode);
+                    }
+
+                    _edges.Add(new GraphEdge(node, fileNode, link.IsDirectory ? "repo" : "file", IsDashed: true, IsAccent: false));
+                }
+            }
+        }
+
+        foreach (var space in _spaces)
+        {
+            if (space.ParentSpaceId.HasValue &&
+                spaceNodeMap.TryGetValue(space.ParentSpaceId.Value, out var parentNode) &&
+                spaceNodeMap.TryGetValue(space.Id, out var childNode))
+            {
+                _edges.Add(new GraphEdge(parentNode, childNode, "parent", IsDashed: true, IsAccent: false));
+            }
+        }
+
+        foreach (var sr in _spaceRelations)
+        {
+            if (spaceNodeMap.TryGetValue(sr.SourceSpaceId, out var src) &&
+                spaceNodeMap.TryGetValue(sr.TargetSpaceId, out var dst))
+            {
+                _edges.Add(new GraphEdge(src, dst, sr.RelationLabel, IsDashed: false, IsAccent: true));
+            }
+        }
+
+        foreach (var item in itemsToRender)
+        {
+            if (!itemNodeMap.TryGetValue(item.Id, out var itemNode))
+            {
+                continue;
+            }
+
+            foreach (var si in item.SpaceItems)
+            {
+                if (spaceNodeMap.TryGetValue(si.SpaceId, out var spaceNode))
+                {
+                    _edges.Add(new GraphEdge(spaceNode, itemNode, string.Empty, IsDashed: false, IsAccent: false));
+                }
+            }
+
+            foreach (var rel in item.OutgoingRelations)
+            {
+                if (itemNodeMap.TryGetValue(rel.TargetItemId, out var targetNode))
+                {
+                    _edges.Add(new GraphEdge(itemNode, targetNode, rel.RelationLabel, IsDashed: false, IsAccent: true));
+                }
+            }
+        }
+
+        if (!relayout)
+        {
+            var missingPos = 0;
+            foreach (var n in _nodes)
+            {
+                if (previousPositions.TryGetValue(n.Key, out var pt))
+                {
+                    n.X = pt.X;
+                    n.Y = pt.Y;
+                }
+                else
+                {
+                    missingPos++;
+                }
+            }
+
+            if (missingPos > 0)
+            {
+                RunForceLayout();
+            }
+        }
+        else
+        {
+            RunForceLayout();
+        }
+
+        _lblStats.Text = _loc?.CurrentLanguage == "tr"
+            ? $"{_nodes.Count} düğüm  ·  {_edges.Count} bağ"
+            : $"{_nodes.Count} nodes  ·  {_edges.Count} links";
+
+        _canvas.Invalidate();
+    }
+
+    private void RunForceLayout()
+    {
+        if (_nodes.Count == 0)
+        {
+            return;
+        }
+
+        // Seed deterministic positions around origin
+        for (var i = 0; i < _nodes.Count; i++)
+        {
+            var angle = (2.0 * Math.PI * i) / _nodes.Count;
+            var ring = _nodes[i].Kind switch
+            {
+                GraphNodeKind.Space => 110f,
+                GraphNodeKind.FileLink => 260f,
+                _ => 185f
+            };
+            _nodes[i].X = (float)(Math.Cos(angle) * ring);
+            _nodes[i].Y = (float)(Math.Sin(angle) * ring);
+        }
+
+        var dispX = new float[_nodes.Count];
+        var dispY = new float[_nodes.Count];
+        var indexOf = _nodes.Select((n, idx) => (n, idx)).ToDictionary(x => x.n, x => x.idx);
+
+        for (var iter = 0; iter < 75; iter++)
+        {
+            Array.Clear(dispX);
+            Array.Clear(dispY);
+
+            // Repulsion
+            for (var i = 0; i < _nodes.Count; i++)
+            {
+                for (var j = i + 1; j < _nodes.Count; j++)
+                {
+                    var dx = _nodes[i].X - _nodes[j].X;
+                    var dy = _nodes[i].Y - _nodes[j].Y;
+                    var distSq = dx * dx + dy * dy + 0.01f;
+                    var dist = MathF.Sqrt(distSq);
+                    var force = 4200f / distSq;
+                    var fx = (dx / dist) * force;
+                    var fy = (dy / dist) * force;
+                    dispX[i] += fx;
+                    dispY[i] += fy;
+                    dispX[j] -= fx;
+                    dispY[j] -= fy;
+                }
+            }
+
+            // Spring attraction along edges
+            foreach (var edge in _edges)
+            {
+                if (!indexOf.TryGetValue(edge.From, out var a) || !indexOf.TryGetValue(edge.To, out var b))
+                {
+                    continue;
+                }
+
+                var dx = _nodes[b].X - _nodes[a].X;
+                var dy = _nodes[b].Y - _nodes[a].Y;
+                var dist = MathF.Sqrt(dx * dx + dy * dy) + 0.01f;
+                var targetDist = edge.From.Kind == GraphNodeKind.Space && edge.To.Kind != GraphNodeKind.Space ? 105f : 125f;
+                var pull = (dist - targetDist) * 0.06f;
+                var fx = (dx / dist) * pull;
+                var fy = (dy / dist) * pull;
+                dispX[a] += fx;
+                dispY[a] += fy;
+                dispX[b] -= fx;
+                dispY[b] -= fy;
+            }
+
+            // Weak center gravity
+            for (var i = 0; i < _nodes.Count; i++)
+            {
+                dispX[i] -= _nodes[i].X * 0.025f;
+                dispY[i] -= _nodes[i].Y * 0.025f;
+
+                var mag = MathF.Sqrt(dispX[i] * dispX[i] + dispY[i] * dispY[i]);
+                if (mag > 0.1f)
+                {
+                    var clamped = MathF.Min(mag, 18f);
+                    _nodes[i].X += (dispX[i] / mag) * clamped;
+                    _nodes[i].Y += (dispY[i] / mag) * clamped;
+                }
+            }
+        }
+    }
+
+    private PointF WorldToScreen(float wx, float wy)
+    {
+        var cx = _canvas.Width * 0.5f + _pan.X;
+        var cy = _canvas.Height * 0.5f + _pan.Y;
+        return new PointF(cx + wx * _zoom, cy + wy * _zoom);
+    }
+
+    private PointF ScreenToWorld(Point pt)
+    {
+        var cx = _canvas.Width * 0.5f + _pan.X;
+        var cy = _canvas.Height * 0.5f + _pan.Y;
+        return new PointF((pt.X - cx) / _zoom, (pt.Y - cy) / _zoom);
+    }
+
+    private GraphNode? HitTestNode(Point screenPt)
+    {
+        var world = ScreenToWorld(screenPt);
+        for (var i = _nodes.Count - 1; i >= 0; i--)
+        {
+            var n = _nodes[i];
+            var dx = world.X - n.X;
+            var dy = world.Y - n.Y;
+            var hitRadius = n.Radius + 6f;
+            if (dx * dx + dy * dy <= hitRadius * hitRadius)
+            {
+                return n;
+            }
+        }
+
+        return null;
+    }
+
+    private void OnCanvasPaint(object? sender, PaintEventArgs e)
+    {
+        var p = _theme?.Current ?? MicaPalette.CrystalCharcoalDark;
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(p.Canvas);
+
+        if (_nodes.Count == 0)
+        {
+            var msg = _loc?.CurrentLanguage == "tr"
+                ? "İlişki ağını görmek için notlar, alanlar veya kod dosyaları ekle."
+                : "Add spaces, notes, tasks, or linked code files to explore your relational graph.";
+            using var emptyFont = new Font("Segoe UI", 10.5f);
+            TextRenderer.DrawText(g, msg, emptyFont, _canvas.ClientRectangle, p.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            return;
+        }
+
+        var activeNode = _hoveredNode ?? _nodes.FirstOrDefault(n => n.Kind is GraphNodeKind.Note or GraphNodeKind.Task && n.EntityId == _selectedItemId);
+        var neighborSet = new HashSet<GraphNode>();
+        if (activeNode is not null)
+        {
+            neighborSet.Add(activeNode);
+            foreach (var edge in _edges)
+            {
+                if (edge.From == activeNode) neighborSet.Add(edge.To);
+                if (edge.To == activeNode) neighborSet.Add(edge.From);
+            }
+        }
+
+        // Draw edges
+        using var edgeLabelFont = new Font("Segoe UI", 7.75f);
+        foreach (var edge in _edges)
+        {
+            var isHighlighted = activeNode is not null && (edge.From == activeNode || edge.To == activeNode);
+            var alpha = activeNode is null ? 130 : (isHighlighted ? 235 : 42);
+            var baseCol = edge.IsAccent ? p.Accent : p.Muted;
+            using var pen = new Pen(Color.FromArgb(alpha, baseCol), isHighlighted ? 1.8f : 1.1f);
+            if (edge.IsDashed)
+            {
+                pen.DashStyle = DashStyle.Dash;
+            }
+
+            var p1 = WorldToScreen(edge.From.X, edge.From.Y);
+            var p2 = WorldToScreen(edge.To.X, edge.To.Y);
+            g.DrawLine(pen, p1, p2);
+
+            if (!string.IsNullOrWhiteSpace(edge.Label) && (isHighlighted || activeNode is null))
+            {
+                var mx = (p1.X + p2.X) * 0.5f;
+                var my = (p1.Y + p2.Y) * 0.5f;
+                TextRenderer.DrawText(
+                    g,
+                    edge.Label,
+                    edgeLabelFont,
+                    new Point((int)mx - 20, (int)my - 8),
+                    Color.FromArgb(Math.Max(90, alpha), baseCol),
+                    TextFormatFlags.NoPrefix);
+            }
+        }
+
+        // Draw nodes
+        using var nodeFont = new Font("Segoe UI Semibold", 8.75f);
+        foreach (var node in _nodes)
+        {
+            var pt = WorldToScreen(node.X, node.Y);
+            var r = node.Radius * MathF.Sqrt(_zoom);
+            var dimmed = activeNode is not null && !neighborSet.Contains(node);
+
+            var baseColor = node.Kind switch
+            {
+                GraphNodeKind.Space => p.Accent,
+                GraphNodeKind.Task => node.IsDone ? p.Success : Color.FromArgb(128, 178, 255),
+                GraphNodeKind.FileLink => node.IsWarning ? p.Warning : p.Success,
+                _ => p.Text
+            };
+
+            var fillColor = node.Kind == GraphNodeKind.Space
+                ? Color.FromArgb(dimmed ? 55 : 220, baseColor)
+                : (dimmed ? Color.FromArgb(70, p.Card) : p.Card);
+
+            var ringColor = dimmed ? Color.FromArgb(65, p.Border) : baseColor;
+            var isSelected = node == activeNode || (_selectedItemId.HasValue && node.EntityId == _selectedItemId.Value);
+
+            using (var fill = new SolidBrush(fillColor))
+            {
+                g.FillEllipse(fill, pt.X - r, pt.Y - r, r * 2, r * 2);
+            }
+
+            using (var ring = new Pen(ringColor, isSelected ? 2.4f : 1.5f))
+            {
+                g.DrawEllipse(ring, pt.X - r, pt.Y - r, r * 2, r * 2);
+            }
+
+            var textColor = dimmed ? Color.FromArgb(95, p.Muted) : p.Text;
+            var labelRect = new Rectangle((int)(pt.X - 75), (int)(pt.Y + r + 3), 150, 18);
+            TextRenderer.DrawText(
+                g,
+                node.Label,
+                nodeFont,
+                labelRect,
+                textColor,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        // Draw subtle legend bottom-left
+        DrawLegend(g, p);
+    }
+
+    private void DrawLegend(Graphics g, MicaPalette p)
+    {
+        var tr = _loc?.CurrentLanguage == "tr";
+        var entries = new (string Label, Color Dot)[]
+        {
+            (tr ? "Alan" : "Space", p.Accent),
+            (tr ? "Not" : "Note", p.Text),
+            (tr ? "Görev" : "Task", Color.FromArgb(128, 178, 255)),
+            (tr ? "Kod / Dosya" : "Code / File", p.Success)
+        };
+
+        using var legendFont = new Font("Segoe UI", 8.25f);
+        var x = 16;
+        var y = _canvas.Height - 28;
+        foreach (var (label, dot) in entries)
+        {
+            using var b = new SolidBrush(dot);
+            g.FillEllipse(b, x, y + 4, 8, 8);
+            var sz = TextRenderer.MeasureText(label, legendFont, Size.Empty, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(g, label, legendFont, new Point(x + 12, y), p.Muted, TextFormatFlags.NoPrefix);
+            x += sz.Width + 24;
+        }
+    }
+
+    private void OnCanvasMouseDown(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left)
+        {
+            return;
+        }
+
+        _mouseDownPoint = e.Location;
+        _lastMouse = e.Location;
+        _draggingNode = HitTestNode(e.Location);
+        _isPanning = _draggingNode is null;
+
+        if (_draggingNode is not null && _draggingNode.Kind is GraphNodeKind.Note or GraphNodeKind.Task)
+        {
+            _selectedItemId = _draggingNode.EntityId;
+            ItemSelected?.Invoke(this, _draggingNode.EntityId);
+            _canvas.Invalidate();
+        }
+    }
+
+    private void OnCanvasMouseMove(object? sender, MouseEventArgs e)
+    {
+        if (_draggingNode is not null)
+        {
+            var wPrev = ScreenToWorld(_lastMouse);
+            var wCurr = ScreenToWorld(e.Location);
+            _draggingNode.X += wCurr.X - wPrev.X;
+            _draggingNode.Y += wCurr.Y - wPrev.Y;
+            _lastMouse = e.Location;
+            _canvas.Invalidate();
+            return;
+        }
+
+        if (_isPanning)
+        {
+            _pan.X += e.X - _lastMouse.X;
+            _pan.Y += e.Y - _lastMouse.Y;
+            _lastMouse = e.Location;
+            _canvas.Invalidate();
+            return;
+        }
+
+        var hit = HitTestNode(e.Location);
+        if (hit != _hoveredNode)
+        {
+            _hoveredNode = hit;
+            _canvas.Invalidate();
+        }
+    }
+
+    private void OnCanvasMouseUp(object? sender, MouseEventArgs e)
+    {
+        _draggingNode = null;
+        _isPanning = false;
+    }
+
+    private void OnCanvasMouseWheel(object? sender, MouseEventArgs e)
+    {
+        var factor = e.Delta > 0 ? 1.12f : 0.89f;
+        _zoom = Math.Clamp(_zoom * factor, 0.45f, 2.2f);
+        _canvas.Invalidate();
+    }
+
+    private void OnCanvasDoubleClick(object? sender, EventArgs e)
+    {
+        var hit = HitTestNode(_mouseDownPoint);
+        if (hit is null)
+        {
+            return;
+        }
+
+        switch (hit.Kind)
+        {
+            case GraphNodeKind.Note:
+            case GraphNodeKind.Task:
+                ItemActivated?.Invoke(this, hit.EntityId);
+                break;
+            case GraphNodeKind.Space:
+                SpaceActivated?.Invoke(this, hit.EntityId);
+                break;
+            case GraphNodeKind.FileLink when !string.IsNullOrWhiteSpace(hit.FilePath):
+                FileOpenRequested?.Invoke(this, hit.FilePath);
+                break;
+        }
+    }
+}

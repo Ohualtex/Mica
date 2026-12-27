@@ -5,6 +5,7 @@ using Mica.Data.Repositories;
 using Mica.Domain.Contracts;
 using Mica.Services;
 using Mica.Services.AI;
+using Mica.Services.CodeWorkspace;
 using Mica.Services.Export;
 using Mica.Services.Localization;
 using Mica.Services.Security;
@@ -36,6 +37,7 @@ public sealed class WorkspaceShellContext : IDisposable
         AiAssistantService aiService,
         MarkdownWorkspaceExporter markdownExporter,
         MarkdownImportService markdownImporter,
+        CodebaseInspectorService codebaseInspector,
         HttpClient httpClient)
     {
         DbContext = dbContext;
@@ -55,6 +57,7 @@ public sealed class WorkspaceShellContext : IDisposable
         AiService = aiService;
         MarkdownExporter = markdownExporter;
         MarkdownImporter = markdownImporter;
+        CodebaseInspector = codebaseInspector;
         _httpClient = httpClient;
     }
 
@@ -75,6 +78,7 @@ public sealed class WorkspaceShellContext : IDisposable
     public AiAssistantService AiService { get; }
     public MarkdownWorkspaceExporter MarkdownExporter { get; }
     public MarkdownImportService MarkdownImporter { get; }
+    public CodebaseInspectorService CodebaseInspector { get; }
 
     public static WorkspaceShellContext CreateDefault()
     {
@@ -143,6 +147,7 @@ public sealed class WorkspaceShellContext : IDisposable
             aiService,
             new MarkdownWorkspaceExporter(),
             new MarkdownImportService(itemService),
+            new CodebaseInspectorService(),
             httpClient);
     }
 

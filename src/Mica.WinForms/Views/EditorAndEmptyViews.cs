@@ -4,6 +4,7 @@ using DevExpress.XtraEditors.Controls;
 using Mica.Domain.Contracts;
 using Mica.Domain.Entities;
 using Mica.Domain.Enums;
+using Mica.Services.CodeWorkspace;
 using Mica.WinForms.Infrastructure;
 
 namespace Mica.WinForms.Views;
@@ -19,17 +20,17 @@ public enum MarkdownDisplayMode
 }
 
 /// <summary>
-/// Serene, Obsidian-inspired empty start screen with crystal emblem and zero-emoji pill action buttons.
+/// Serene, Obsidian-inspired empty start screen with crystal emblem and custom-painted pill action buttons.
 /// </summary>
 public sealed class EmptyStateControl : XtraUserControl
 {
     private readonly PictureBox _crystalEmblem;
     private readonly LabelControl _lblHeadline;
     private readonly LabelControl _lblSubtitle;
-    private readonly SimpleButton _btnNewItem;
-    private readonly SimpleButton _btnLinkFile;
-    private readonly SimpleButton _btnImportMd;
-    private readonly SimpleButton _btnQuickSwitch;
+    private readonly MicaPillButton _btnNewItem;
+    private readonly MicaPillButton _btnLinkFile;
+    private readonly MicaPillButton _btnImportMd;
+    private readonly MicaPillButton _btnQuickSwitch;
 
     public EmptyStateControl()
     {
@@ -41,7 +42,7 @@ public sealed class EmptyStateControl : XtraUserControl
             ColumnCount = 1,
             RowCount = 6
         };
-        container.RowStyles.Add(new RowStyle(SizeType.Percent, 28f));
+        container.RowStyles.Add(new RowStyle(SizeType.Percent, 26f));
         container.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         container.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         container.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -50,10 +51,10 @@ public sealed class EmptyStateControl : XtraUserControl
 
         _crystalEmblem = new PictureBox
         {
-            Size = new Size(56, 56),
+            Size = new Size(64, 64),
             SizeMode = PictureBoxSizeMode.CenterImage,
             Anchor = AnchorStyles.None,
-            Margin = new Padding(0, 0, 0, 12)
+            Margin = new Padding(0, 0, 0, 14)
         };
 
         _lblHeadline = new LabelControl
@@ -62,41 +63,39 @@ public sealed class EmptyStateControl : XtraUserControl
             Dock = DockStyle.Fill,
             Text = "This is your space."
         };
-        _lblHeadline.Appearance.Font = new Font("Segoe UI Semibold", 19f);
+        _lblHeadline.Appearance.Font = new Font("Segoe UI Semibold", 21f);
         _lblHeadline.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
 
         _lblSubtitle = new LabelControl
         {
             AutoSizeMode = LabelAutoSizeMode.Vertical,
             Dock = DockStyle.Fill,
-            Padding = new Padding(24, 6, 24, 22),
+            Padding = new Padding(24, 8, 24, 26),
             Text = "Start simply with a note or link an existing file without copying it."
         };
-        _lblSubtitle.Appearance.Font = new Font("Segoe UI", 10f);
+        _lblSubtitle.Appearance.Font = new Font("Segoe UI", 10.5f);
         _lblSubtitle.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
 
-        var pillStack = new TableLayoutPanel
+        var pillStack = new FlowLayoutPanel
         {
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
             AutoSize = true,
             Anchor = AnchorStyles.None,
-            ColumnCount = 1,
-            RowCount = 4
+            Padding = new Padding(0)
         };
 
-        _btnNewItem = CreatePillButton();
-        _btnLinkFile = CreatePillButton();
-        _btnImportMd = CreatePillButton();
-        _btnQuickSwitch = CreatePillButton();
+        _btnNewItem = CreatePillButton(MicaGlyph.NewNote, "Ctrl + N", isPrimary: true);
+        _btnLinkFile = CreatePillButton(MicaGlyph.LinkFile, "Ctrl + O", isPrimary: false);
+        _btnImportMd = CreatePillButton(MicaGlyph.ImportMarkdown, "Ctrl + I", isPrimary: false);
+        _btnQuickSwitch = CreatePillButton(MicaGlyph.Search, "Ctrl + K", isPrimary: false);
 
         _btnNewItem.Click += (_, _) => CreateNoteRequested?.Invoke(this, EventArgs.Empty);
         _btnLinkFile.Click += (_, _) => LinkFileRequested?.Invoke(this, EventArgs.Empty);
         _btnImportMd.Click += (_, _) => ImportMarkdownRequested?.Invoke(this, EventArgs.Empty);
         _btnQuickSwitch.Click += (_, _) => QuickSwitchRequested?.Invoke(this, EventArgs.Empty);
 
-        pillStack.Controls.Add(_btnNewItem, 0, 0);
-        pillStack.Controls.Add(_btnLinkFile, 0, 1);
-        pillStack.Controls.Add(_btnImportMd, 0, 2);
-        pillStack.Controls.Add(_btnQuickSwitch, 0, 3);
+        pillStack.Controls.AddRange([_btnNewItem, _btnLinkFile, _btnImportMd, _btnQuickSwitch]);
 
         container.Controls.Add(new Panel { Dock = DockStyle.Fill }, 0, 0);
         container.Controls.Add(_crystalEmblem, 0, 1);
@@ -118,48 +117,40 @@ public sealed class EmptyStateControl : XtraUserControl
         var p = theme.Current;
         BackColor = p.Canvas;
         _crystalEmblem.Image?.Dispose();
-        _crystalEmblem.Image = MicaIcons.Render(MicaGlyph.CrystalLogo, p.Accent, 52, p.Accent);
+        _crystalEmblem.Image = MicaIcons.Render(MicaGlyph.CrystalLogo, p.Accent, 56, p.Accent);
 
         _lblHeadline.Appearance.ForeColor = p.Text;
         _lblHeadline.Appearance.Options.UseForeColor = true;
         _lblSubtitle.Appearance.ForeColor = p.Muted;
         _lblSubtitle.Appearance.Options.UseForeColor = true;
 
-        StylePill(_btnNewItem, theme, MicaGlyph.NewNote, p.Accent, isPrimary: true);
-        StylePill(_btnLinkFile, theme, MicaGlyph.LinkFile, p.Muted, isPrimary: false);
-        StylePill(_btnImportMd, theme, MicaGlyph.ImportMarkdown, p.Muted, isPrimary: false);
-        StylePill(_btnQuickSwitch, theme, MicaGlyph.Search, p.Muted, isPrimary: false);
+        _btnNewItem.ApplyTheme(p);
+        _btnLinkFile.ApplyTheme(p);
+        _btnImportMd.ApplyTheme(p);
+        _btnQuickSwitch.ApplyTheme(p);
     }
 
     public void ApplyLocalization(ILocalizationService localization)
     {
         _lblHeadline.Text = localization.GetString("Empty.Headline");
         _lblSubtitle.Text = localization.GetString("Empty.Subtitle");
-        _btnNewItem.Text = $"  {localization.GetString("Action.NewItem")}    (Ctrl+N)";
-        _btnLinkFile.Text = $"  {localization.GetString("Action.LinkFile")}    (Ctrl+O)";
-        _btnImportMd.Text = $"  {localization.GetString("Action.ImportMarkdown")}    (Ctrl+I)";
-        _btnQuickSwitch.Text = "  Quick Switcher    (Ctrl+K)";
+        _btnNewItem.Text = localization.GetString("Action.NewItem");
+        _btnLinkFile.Text = localization.GetString("Action.LinkFile");
+        _btnImportMd.Text = localization.GetString("Action.ImportMarkdown");
+        _btnQuickSwitch.Text = localization.GetString("Action.QuickSwitcher");
     }
 
-    private static SimpleButton CreatePillButton()
+    private static MicaPillButton CreatePillButton(MicaGlyph glyph, string shortcut, bool isPrimary) => new()
     {
-        var btn = new SimpleButton
-        {
-            Size = new Size(295, 38),
-            Margin = new Padding(0, 4, 0, 4),
-            ImageToTextAlignment = ImageAlignToText.LeftCenter
-        };
-        btn.Appearance.Font = new Font("Segoe UI", 9.5f);
-        btn.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Near;
-        return btn;
-    }
-
-    private static void StylePill(SimpleButton btn, MicaThemeManager theme, MicaGlyph glyph, Color iconColor, bool isPrimary)
-    {
-        theme.StyleFlatButton(btn, accent: isPrimary, subtle: false);
-        btn.ImageOptions.Image?.Dispose();
-        btn.ImageOptions.Image = MicaIcons.Render(glyph, isPrimary ? theme.Current.AccentText : iconColor, 16);
-    }
+        Size = new Size(340, 44),
+        Margin = new Padding(0, 5, 0, 5),
+        Glyph = glyph,
+        ShortcutText = shortcut,
+        IsPrimary = isPrimary,
+        IconSize = 18,
+        CornerRadius = 9,
+        Font = new Font("Segoe UI", 10f)
+    };
 }
 
 /// <summary>
@@ -202,9 +193,12 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     private readonly TextEdit _txtNewTag;
     private readonly SimpleButton _btnAddTag;
     private readonly FlowLayoutPanel _tagChipsPanel;
+    private readonly FlowLayoutPanel _wikiLinksPanel;
+    private readonly LabelControl _lblWikiLinksCap;
     private readonly Panel _metaDivider;
     private readonly SimpleButton _btnSave;
     private readonly SimpleButton _btnExportMd;
+    private readonly SimpleButton _btnExportPdf;
     private readonly SimpleButton _btnDelete;
     private readonly SimpleButton _btnRestore;
     private readonly LabelControl _lblStatusCap;
@@ -213,6 +207,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     private readonly LabelControl _lblTagsCap;
 
     private readonly System.Windows.Forms.Timer _autoSaveTimer;
+    private readonly CodebaseInspectorService _wikiParser = new();
     private List<WorkspaceItemRow> _rows = [];
     private WorkspaceItem? _currentItem;
     private FileLink? _firstDetachedLink;
@@ -349,8 +344,9 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 7
+            RowCount = 8
         };
+        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -431,6 +427,16 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         };
         tagBar.Controls.AddRange(new Control[] { _lblTagsCap, _tagChipsPanel, _txtNewTag, _btnAddTag });
 
+        _wikiLinksPanel = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            Margin = new Padding(0, 0, 0, 6),
+            Visible = false
+        };
+        _lblWikiLinksCap = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Horizontal, Margin = new Padding(0, 5, 6, 2), Text = "Wiki-Links:" };
+
         _metaDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 4, 0, 6) };
 
         // Split Editor + Markdown Preview Area
@@ -446,6 +452,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         {
             MarkDirty();
             RefreshMarkdownPreview();
+            RefreshWikiLinkChips();
         };
 
         _previewDivider = new Panel { Dock = DockStyle.Fill };
@@ -472,6 +479,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         };
         _btnSave = new SimpleButton { Size = new Size(105, 30), Margin = new Padding(8, 0, 0, 0) };
         _btnExportMd = new SimpleButton { Size = new Size(130, 30), Margin = new Padding(8, 0, 0, 0) };
+        _btnExportPdf = new SimpleButton { Size = new Size(118, 30), Margin = new Padding(8, 0, 0, 0) };
         _btnDelete = new SimpleButton { Size = new Size(130, 30), Margin = new Padding(8, 0, 0, 0) };
         _btnRestore = new SimpleButton { Size = new Size(110, 30), Margin = new Padding(8, 0, 0, 0), Visible = false };
 
@@ -481,6 +489,13 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             if (_currentItem is not null)
             {
                 ExportMarkdownRequested?.Invoke(this, _currentItem.Id);
+            }
+        };
+        _btnExportPdf.Click += (_, _) =>
+        {
+            if (_currentItem is not null)
+            {
+                ExportPdfRequested?.Invoke(this, _currentItem.Id);
             }
         };
         _btnDelete.Click += (_, _) =>
@@ -498,15 +513,16 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             }
         };
 
-        actionBar.Controls.AddRange(new Control[] { _btnSave, _btnExportMd, _btnRestore, _btnDelete });
+        actionBar.Controls.AddRange(new Control[] { _btnSave, _btnExportPdf, _btnExportMd, _btnRestore, _btnDelete });
 
         rootLayout.Controls.Add(_txtTitle, 0, 0);
         rootLayout.Controls.Add(_detachedBanner, 0, 1);
         rootLayout.Controls.Add(taskBar, 0, 2);
         rootLayout.Controls.Add(tagBar, 0, 3);
-        rootLayout.Controls.Add(_metaDivider, 0, 4);
-        rootLayout.Controls.Add(contentSplit, 0, 5);
-        rootLayout.Controls.Add(actionBar, 0, 6);
+        rootLayout.Controls.Add(_wikiLinksPanel, 0, 4);
+        rootLayout.Controls.Add(_metaDivider, 0, 5);
+        rootLayout.Controls.Add(contentSplit, 0, 6);
+        rootLayout.Controls.Add(actionBar, 0, 7);
 
         bodyContainer.Controls.Add(rootLayout);
         _writingHost.Controls.Add(bodyContainer);
@@ -540,9 +556,11 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     public event EventHandler<(Guid ItemId, string TagName)>? AddTagRequested;
     public event EventHandler<(Guid ItemId, Guid TagId)>? RemoveTagRequested;
     public event EventHandler<Guid>? ExportMarkdownRequested;
+    public event EventHandler<Guid>? ExportPdfRequested;
     public event EventHandler<(Guid ItemId, bool Permanent)>? DeleteRequested;
     public event EventHandler<Guid>? RestoreRequested;
     public event EventHandler<FileLink>? RelinkFileRequested;
+    public event EventHandler<(Guid SourceItemId, string TargetTitle)>? WikiLinkActivated;
 
     public void SaveCurrent() => CommitPendingChanges(isSilent: false);
 
@@ -587,7 +605,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         theme.StyleDateEdit(_dtDueDate, p.Card);
         theme.StyleToggleSwitch(_tglTask);
 
-        foreach (var lbl in new[] { _lblStatusCap, _lblPriorityCap, _lblDueCap, _lblTagsCap })
+        foreach (var lbl in new[] { _lblStatusCap, _lblPriorityCap, _lblDueCap, _lblTagsCap, _lblWikiLinksCap })
         {
             lbl.Appearance.ForeColor = p.Muted;
             lbl.Appearance.Options.UseForeColor = true;
@@ -599,6 +617,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         theme.StyleFlatButton(_btnAddTag);
         theme.StyleFlatButton(_btnSave, accent: true);
         theme.StyleFlatButton(_btnExportMd);
+        theme.StyleFlatButton(_btnExportPdf);
         theme.StyleFlatButton(_btnRestore);
         theme.StyleFlatButton(_btnDelete, subtle: true);
 
@@ -607,6 +626,11 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         RefreshMarkdownPreview();
 
         foreach (var chip in _tagChipsPanel.Controls.OfType<SimpleButton>())
+        {
+            theme.StyleFlatButton(chip);
+        }
+
+        foreach (var chip in _wikiLinksPanel.Controls.OfType<SimpleButton>())
         {
             theme.StyleFlatButton(chip);
         }
@@ -685,6 +709,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         }
 
         RenderTagChips(selectedItem);
+        RefreshWikiLinkChips();
         UpdateTaskControlsEnabled();
         RefreshMarkdownPreview();
     }
@@ -701,9 +726,11 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _lblPriorityCap.Text = localization.GetString("Editor.Priority") + ":";
         _lblDueCap.Text = localization.GetString("Editor.DueDate") + ":";
         _lblTagsCap.Text = localization.GetString("Editor.Tags") + ":";
+        _lblWikiLinksCap.Text = localization.GetString("Editor.WikiLinks") + ":";
         _btnAddTag.Text = localization.GetString("Editor.AddTag");
         _btnSave.Text = $"{localization.GetString("Action.Save")} (Ctrl+S)";
         _btnExportMd.Text = localization.GetString("Action.ExportMarkdown");
+        _btnExportPdf.Text = localization.GetString("Action.ExportPdf");
         _btnRestore.Text = localization.GetString("Action.Restore");
         _btnDelete.Text = _isTrashView
             ? localization.GetString("Action.DeleteForever")
@@ -974,6 +1001,48 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
             chip.Click += (_, _) => RemoveTagRequested?.Invoke(this, (item.Id, tagId));
             _tagChipsPanel.Controls.Add(chip);
+        }
+    }
+
+    private void RefreshWikiLinkChips()
+    {
+        _wikiLinksPanel.Controls.Clear();
+        if (_currentItem is null)
+        {
+            _wikiLinksPanel.Visible = false;
+            return;
+        }
+
+        var links = _wikiParser.ExtractWikiLinks(_memoContent.Text);
+        if (links.Count == 0)
+        {
+            _wikiLinksPanel.Visible = false;
+            return;
+        }
+
+        _wikiLinksPanel.Visible = true;
+        _wikiLinksPanel.Controls.Add(_lblWikiLinksCap);
+        var currentId = _currentItem.Id;
+
+        foreach (var link in links)
+        {
+            var target = link.TargetTitle;
+            var label = string.IsNullOrWhiteSpace(link.Alias) ? $"[[{target}]]" : $"[[{link.Alias}]]";
+            var chip = new SimpleButton
+            {
+                AutoSize = true,
+                Height = 24,
+                Text = label,
+                Margin = new Padding(0, 2, 5, 2)
+            };
+            if (_theme is not null)
+            {
+                _theme.StyleFlatButton(chip);
+                chip.Appearance.ForeColor = _theme.Current.Accent;
+            }
+
+            chip.Click += (_, _) => WikiLinkActivated?.Invoke(this, (currentId, target));
+            _wikiLinksPanel.Controls.Add(chip);
         }
     }
 

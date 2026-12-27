@@ -46,33 +46,36 @@ public sealed class MainForm : XtraForm
     // Top Bar + Open Tabs
     private readonly Panel _topBar;
     private readonly Panel _topDivider;
-    private readonly SimpleButton _btnToggleLeft;
+    private readonly MicaIconButton _btnToggleLeft;
     private readonly PictureBox _picBrandCrystal;
     private readonly LabelControl _lblBreadcrumb;
     private readonly FlowLayoutPanel _tabStrip;
-    private readonly SimpleButton _btnSearchPill;
-    private readonly SimpleButton _btnViewEditor;
-    private readonly SimpleButton _btnViewGrid;
-    private readonly SimpleButton _btnViewBoard;
-    private readonly SimpleButton _btnToggleRight;
-    private readonly SimpleButton _btnSettings;
+    private readonly MicaPillButton _btnSearchPill;
+    private readonly MicaIconButton _btnViewEditor;
+    private readonly MicaIconButton _btnViewGrid;
+    private readonly MicaIconButton _btnViewBoard;
+    private readonly MicaIconButton _btnViewGraph;
+    private readonly MicaIconButton _btnToggleRight;
 
     // Left Sidebar
     private readonly Panel _leftSidebar;
     private readonly Panel _leftDivider;
     private readonly Panel _leftIconsDivider;
-    private readonly SimpleButton _btnMiniNewNote;
-    private readonly SimpleButton _btnMiniNewSpace;
-    private readonly SimpleButton _btnMiniLinkFile;
-    private readonly SimpleButton _btnMiniVerifyLinks;
-    private readonly SimpleButton _btnMiniImportMd;
+    private readonly MicaIconButton _btnMiniNewNote;
+    private readonly MicaIconButton _btnMiniNewSpace;
+    private readonly MicaIconButton _btnMiniLinkFile;
+    private readonly MicaIconButton _btnMiniVerifyLinks;
+    private readonly MicaIconButton _btnMiniImportMd;
+    private readonly MicaIconButton _btnMiniExportPdf;
     private readonly ListBoxControl _navFilters;
     private readonly Panel _spacesHeaderDivider;
     private readonly LabelControl _lblSpacesHeader;
     private readonly TreeList _spaceTree;
     private readonly Panel _leftFooterDivider;
     private readonly LabelControl _lblFooterBrand;
-    private readonly SimpleButton _btnLangToggle;
+    private readonly MicaIconButton _btnThemeToggle;
+    private readonly MicaIconButton _btnLangToggle;
+    private readonly MicaIconButton _btnSettings;
 
     // Space Right-Click Popup Menu (DevExpress BarManager)
     private readonly BarManager _barManager;
@@ -89,6 +92,7 @@ public sealed class MainForm : XtraForm
     private readonly EditorViewControl _editorView;
     private readonly GridViewControl _gridView;
     private readonly BoardViewControl _boardView;
+    private readonly GraphViewControl _graphView;
     private readonly IWorkspaceView[] _allViews;
 
     private readonly Panel _rightDivider;
@@ -119,6 +123,7 @@ public sealed class MainForm : XtraForm
         AllowDrop = true;
         DragEnter += OnWorkspaceDragEnter;
         DragDrop += OnWorkspaceDragDrop;
+        HandleCreated += (_, _) => _context.Theme.ApplyWindowChrome(this);
         FormClosing += (_, _) => _editorView?.FlushPendingSave();
 
         // --- DevExpress BarManager for Space Context Menu ---
@@ -140,8 +145,8 @@ public sealed class MainForm : XtraForm
 
         _spacePopupMenu.AddItems([_mnuNewRootSpace, _mnuNewSubspace, _mnuRenameSpace, _mnuLinkSpaceRelation, _mnuMoveToRoot, _mnuDeleteSpace]);
 
-        // --- 44px Minimal Top Bar with Open Tabs ---
-        _topBar = new Panel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(10, 5, 10, 5) };
+        // --- 48px Minimal Top Bar with Open Tabs ---
+        _topBar = new Panel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(10, 6, 12, 6) };
         _topDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
 
         var topLeft = new FlowLayoutPanel
@@ -151,23 +156,23 @@ public sealed class MainForm : XtraForm
             WrapContents = false,
             Padding = new Padding(0, 2, 0, 0)
         };
-        _btnToggleLeft = CreateTopIconButton(28, 28);
+        _btnToggleLeft = CreateTopIconButton(MicaGlyph.SidebarLeft, 32, 32);
         _btnToggleLeft.Click += (_, _) => ToggleLeftSidebar();
 
         _picBrandCrystal = new PictureBox
         {
-            Size = new Size(18, 28),
+            Size = new Size(20, 32),
             SizeMode = PictureBoxSizeMode.CenterImage,
             Margin = new Padding(6, 0, 4, 0)
         };
-        _lblBreadcrumb = new LabelControl { Text = "All Items", Margin = new Padding(2, 6, 8, 0) };
-        _lblBreadcrumb.Appearance.Font = new Font("Segoe UI Semibold", 9f);
+        _lblBreadcrumb = new LabelControl { Text = "All Items", Margin = new Padding(2, 7, 10, 0) };
+        _lblBreadcrumb.Appearance.Font = new Font("Segoe UI Semibold", 9.5f);
 
         _tabStrip = new FlowLayoutPanel
         {
             AutoSize = true,
             WrapContents = false,
-            Margin = new Padding(4, 0, 0, 0)
+            Margin = new Padding(4, 2, 0, 0)
         };
 
         topLeft.Controls.AddRange(new Control[] { _btnToggleLeft, _picBrandCrystal, _lblBreadcrumb, _tabStrip });
@@ -180,72 +185,80 @@ public sealed class MainForm : XtraForm
             Padding = new Padding(0, 2, 0, 0)
         };
 
-        _btnSearchPill = new SimpleButton { Size = new Size(205, 28), Margin = new Padding(0, 0, 10, 0), ImageToTextAlignment = ImageAlignToText.LeftCenter };
-        _btnSearchPill.Appearance.Font = new Font("Segoe UI", 8.5f);
-        _btnSearchPill.Appearance.TextOptions.HAlignment = HorzAlignment.Near;
+        _btnSearchPill = new MicaPillButton
+        {
+            Size = new Size(256, 32),
+            Margin = new Padding(0, 0, 12, 0),
+            Glyph = MicaGlyph.Search,
+            ShortcutText = "Ctrl + K",
+            IconSize = 15,
+            CornerRadius = 8,
+            Font = new Font("Segoe UI", 9f)
+        };
         _btnSearchPill.Click += async (_, _) => await OpenQuickSwitcherAsync();
 
-        _btnViewEditor = CreateTopIconButton(28, 28);
-        _btnViewGrid = CreateTopIconButton(28, 28);
-        _btnViewBoard = CreateTopIconButton(28, 28);
+        _btnViewEditor = CreateTopIconButton(MicaGlyph.ViewEditor, 32, 32);
+        _btnViewGrid = CreateTopIconButton(MicaGlyph.ViewTable, 32, 32);
+        _btnViewBoard = CreateTopIconButton(MicaGlyph.ViewBoard, 32, 32);
+        _btnViewGraph = CreateTopIconButton(MicaGlyph.ViewGraph, 32, 32);
         _btnViewEditor.Click += async (_, _) => await SwitchViewAsync(WorkspaceViewMode.Editor);
         _btnViewGrid.Click += async (_, _) => await SwitchViewAsync(WorkspaceViewMode.Grid);
         _btnViewBoard.Click += async (_, _) => await SwitchViewAsync(WorkspaceViewMode.Board);
+        _btnViewGraph.Click += async (_, _) => await SwitchViewAsync(WorkspaceViewMode.Graph);
 
-        _btnToggleRight = CreateTopIconButton(28, 28);
-        _btnToggleRight.Margin = new Padding(8, 0, 4, 0);
+        _btnToggleRight = CreateTopIconButton(MicaGlyph.SidebarRight, 32, 32);
+        _btnToggleRight.Margin = new Padding(10, 0, 0, 0);
         _btnToggleRight.Click += (_, _) => ToggleRightInspector();
-
-        _btnSettings = CreateTopIconButton(28, 28);
-        _btnSettings.Click += async (_, _) => await OpenSettingsAsync();
 
         topRight.Controls.AddRange(new Control[]
         {
-            _btnSearchPill, _btnViewEditor, _btnViewGrid, _btnViewBoard, _btnToggleRight, _btnSettings
+            _btnSearchPill, _btnViewEditor, _btnViewGrid, _btnViewBoard, _btnViewGraph, _btnToggleRight
         });
 
         _topBar.Controls.Add(topLeft);
         _topBar.Controls.Add(topRight);
 
-        // --- 236px Calm Left Sidebar ---
-        _leftSidebar = new Panel { Dock = DockStyle.Left, Width = 236, Padding = new Padding(10, 8, 10, 8) };
+        // --- 256px Calm Left Sidebar ---
+        _leftSidebar = new Panel { Dock = DockStyle.Left, Width = 256, Padding = new Padding(10, 10, 10, 8) };
         _leftDivider = new Panel { Dock = DockStyle.Left, Width = 1 };
 
         var leftLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7 };
         leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 9));
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 122));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 11));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 146));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 9));
-        leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 11));
+        leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 38));
 
         var miniIconBar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = false };
-        _btnMiniNewNote = CreateTopIconButton(30, 28);
-        _btnMiniNewSpace = CreateTopIconButton(30, 28);
-        _btnMiniLinkFile = CreateTopIconButton(30, 28);
-        _btnMiniVerifyLinks = CreateTopIconButton(30, 28);
-        _btnMiniImportMd = CreateTopIconButton(30, 28);
+        _btnMiniNewNote = CreateTopIconButton(MicaGlyph.NewNote, 34, 32, 18);
+        _btnMiniNewSpace = CreateTopIconButton(MicaGlyph.NewSpace, 34, 32, 18);
+        _btnMiniLinkFile = CreateTopIconButton(MicaGlyph.LinkFile, 34, 32, 18);
+        _btnMiniVerifyLinks = CreateTopIconButton(MicaGlyph.VerifyLinks, 34, 32, 18);
+        _btnMiniImportMd = CreateTopIconButton(MicaGlyph.ImportMarkdown, 34, 32, 18);
+        _btnMiniExportPdf = CreateTopIconButton(MicaGlyph.PdfExport, 34, 32, 18);
 
         _btnMiniNewNote.Click += async (_, _) => await CreateNewItemAsync();
         _btnMiniNewSpace.Click += async (_, _) => await CreateSpaceAsync(null);
         _btnMiniLinkFile.Click += async (_, _) => await LinkPhysicalFileAsync();
         _btnMiniVerifyLinks.Click += async (_, _) => await VerifyAllLinksAsync();
         _btnMiniImportMd.Click += async (_, _) => await ImportMarkdownAsync();
+        _btnMiniExportPdf.Click += async (_, _) => await ExportCurrentScopePdfAsync();
         miniIconBar.Controls.AddRange(new Control[]
         {
-            _btnMiniNewNote, _btnMiniNewSpace, _btnMiniLinkFile, _btnMiniVerifyLinks, _btnMiniImportMd
+            _btnMiniNewNote, _btnMiniNewSpace, _btnMiniLinkFile, _btnMiniVerifyLinks, _btnMiniImportMd, _btnMiniExportPdf
         });
 
-        _leftIconsDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 4, 0, 4) };
+        _leftIconsDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 5, 0, 5) };
 
-        _navFilters = new ListBoxControl { Dock = DockStyle.Fill, ItemHeight = 28, BorderStyle = BorderStyles.NoBorder };
+        _navFilters = new ListBoxControl { Dock = DockStyle.Fill, ItemHeight = 35, BorderStyle = BorderStyles.NoBorder };
         _navFilters.DrawItem += OnDrawNavFilterItem;
 
         var spacesHeaderHost = new Panel { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(2, 6, 2, 4) };
         _spacesHeaderDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
-        _lblSpacesHeader = new LabelControl { Dock = DockStyle.Bottom, Padding = new Padding(2, 8, 0, 2) };
-        _lblSpacesHeader.Appearance.Font = new Font("Segoe UI Semibold", 8f);
+        _lblSpacesHeader = new LabelControl { Dock = DockStyle.Bottom, Padding = new Padding(4, 8, 0, 2) };
+        _lblSpacesHeader.Appearance.Font = new Font("Segoe UI Semibold", 8.5f);
         spacesHeaderHost.Controls.Add(_lblSpacesHeader);
         spacesHeaderHost.Controls.Add(_spacesHeaderDivider);
 
@@ -259,7 +272,8 @@ public sealed class MainForm : XtraForm
         _spaceTree.OptionsBehavior.Editable = false;
         _spaceTree.OptionsView.ShowColumns = false;
         _spaceTree.OptionsView.ShowIndicator = false;
-        _spaceTree.RowHeight = 26;
+        _spaceTree.RowHeight = 28;
+        _spaceTree.Appearance.Row.Font = new Font("Segoe UI", 9.5f);
         _spaceTree.Columns.Add(new TreeListColumn { FieldName = nameof(SpaceFlatNode.Name), Visible = true });
 
         _navFilters.SelectedIndexChanged += async (_, _) =>
@@ -390,12 +404,33 @@ public sealed class MainForm : XtraForm
             _spacePopupMenu.ShowPopup(_spaceTree.PointToScreen(e.Location));
         };
 
-        _leftFooterDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 4, 0, 4) };
-        var footerRow = new Panel { Dock = DockStyle.Fill, Height = 26 };
-        _lblFooterBrand = new LabelControl { Dock = DockStyle.Left, Text = "Mica Workspace", Padding = new Padding(2, 5, 0, 0) };
-        _lblFooterBrand.Appearance.Font = new Font("Segoe UI", 8f);
-        _btnLangToggle = new SimpleButton { Dock = DockStyle.Right, Size = new Size(46, 22), Text = "EN" };
-        _btnLangToggle.Appearance.Font = new Font("Segoe UI Semibold", 7.5f);
+        _leftFooterDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 5, 0, 5) };
+        var footerRow = new Panel { Dock = DockStyle.Fill, Height = 34, Padding = new Padding(2, 4, 0, 0) };
+        _lblFooterBrand = new LabelControl { Dock = DockStyle.Left, Text = "Mica", Padding = new Padding(2, 5, 0, 0) };
+        _lblFooterBrand.Appearance.Font = new Font("Segoe UI Semibold", 9f);
+
+        var footerActions = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Right,
+            AutoSize = true,
+            WrapContents = false,
+            Padding = new Padding(0)
+        };
+        _btnThemeToggle = CreateTopIconButton(MicaGlyph.ThemeLight, 30, 28, 16);
+        _btnThemeToggle.Click += (_, _) =>
+        {
+            var nextMode = _context.Theme.Current.IsDark ? MicaThemeMode.Light : MicaThemeMode.Dark;
+            _context.Preferences.ThemeMode = nextMode;
+            _context.Preferences.Save();
+            _context.Theme.SetMode(nextMode);
+        };
+        _btnLangToggle = new MicaIconButton
+        {
+            Size = new Size(34, 28),
+            BadgeText = "EN",
+            Margin = new Padding(2, 0, 2, 0),
+            Font = new Font("Segoe UI Semibold", 8.25f)
+        };
         _btnLangToggle.Click += (_, _) =>
         {
             var next = _context.Localization.CurrentLanguage == "en" ? "tr" : "en";
@@ -403,8 +438,12 @@ public sealed class MainForm : XtraForm
             _context.Preferences.Save();
             _context.Localization.SetLanguage(next);
         };
+        _btnSettings = CreateTopIconButton(MicaGlyph.Settings, 30, 28, 16);
+        _btnSettings.Click += async (_, _) => await OpenSettingsAsync();
+
+        footerActions.Controls.AddRange([_btnThemeToggle, _btnLangToggle, _btnSettings]);
         footerRow.Controls.Add(_lblFooterBrand);
-        footerRow.Controls.Add(_btnLangToggle);
+        footerRow.Controls.Add(footerActions);
 
         leftLayout.Controls.Add(miniIconBar, 0, 0);
         leftLayout.Controls.Add(_leftIconsDivider, 0, 1);
@@ -420,12 +459,27 @@ public sealed class MainForm : XtraForm
         _editorView = new EditorViewControl();
         _gridView = new GridViewControl();
         _boardView = new BoardViewControl();
-        _allViews = [_editorView, _gridView, _boardView];
+        _graphView = new GraphViewControl();
+        _allViews = [_editorView, _gridView, _boardView, _graphView];
 
         foreach (var v in _allViews)
         {
             WireViewEvents(v);
         }
+
+        _graphView.SpaceActivated += async (_, spaceId) =>
+        {
+            _activeScope = NavScope.Space;
+            _activeSpaceId = spaceId;
+            await SwitchViewAsync(WorkspaceViewMode.Editor);
+        };
+        _graphView.FileOpenRequested += (_, path) =>
+        {
+            if (File.Exists(path) || Directory.Exists(path))
+            {
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
+            }
+        };
 
         _editorView.CreateNoteRequested += async (_, _) => await CreateNewItemAsync();
         _editorView.LinkFileRequested += async (_, _) => await LinkPhysicalFileAsync();
@@ -435,15 +489,17 @@ public sealed class MainForm : XtraForm
         _editorView.AddTagRequested += async (_, payload) => await AddTagAsync(payload.ItemId, payload.TagName);
         _editorView.RemoveTagRequested += async (_, payload) => await RemoveTagAsync(payload.ItemId, payload.TagId);
         _editorView.ExportMarkdownRequested += async (_, itemId) => await ExportItemMarkdownAsync(itemId);
+        _editorView.ExportPdfRequested += async (_, itemId) => await ExportItemPdfAsync(itemId);
         _editorView.DeleteRequested += async (_, payload) => await DeleteItemAsync(payload.ItemId, payload.Permanent);
         _editorView.RestoreRequested += async (_, itemId) => await RestoreItemAsync(itemId);
         _editorView.RelinkFileRequested += async (_, link) => await RelinkFileDirectlyAsync(link);
+        _editorView.WikiLinkActivated += async (_, payload) => await HandleWikiLinkActivatedAsync(payload.SourceItemId, payload.TargetTitle);
 
         _viewHost.Controls.Add(_editorView);
 
         // --- Right Collapsible Inspector (HIDDEN BY DEFAULT!) ---
         _rightDivider = new Panel { Dock = DockStyle.Right, Width = 1, Visible = false };
-        _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 350, Visible = false };
+        _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 370, Visible = false };
         _contextPanel = new ContextAndAiPanel(_context);
         _contextPanel.WorkspaceMutated += async (_, _) => await RefreshWorkspaceAsync();
         _contextPanel.ItemNavigationRequested += async (_, targetItemId) =>
@@ -457,6 +513,7 @@ public sealed class MainForm : XtraForm
             _activeSpaceId = targetSpaceId;
             await RefreshWorkspaceAsync();
         };
+        _contextPanel.CreateTaskForFileRequested += async (_, filePath) => await CreateLinkedTaskForCodeFileAsync(filePath);
         _rightInspectorHost.Controls.Add(_contextPanel);
 
         Controls.Add(_viewHost);
@@ -736,7 +793,18 @@ public sealed class MainForm : XtraForm
         _editorView.ApplyLocalization(_context.Localization);
 
         var activeView = _allViews.First(v => v.ViewMode == _activeViewMode);
-        activeView.BindItems(rows, selectedDetailed);
+        if (activeView == _graphView)
+        {
+            var allSpaces = await _context.Spaces.ListAllAsync();
+            var allSpaceRels = await _context.Relations.ListAllSpaceRelationsAsync();
+            var allDetailedItems = await _context.Items.ListDetailedAllAsync();
+            _graphView.BindWorkspaceGraph(allSpaces, allSpaceRels, allDetailedItems, rows, selectedDetailed);
+        }
+        else
+        {
+            activeView.BindItems(rows, selectedDetailed);
+        }
+
         await UpdateBreadcrumbAsync();
         await RenderTabStripAsync();
 
@@ -867,28 +935,66 @@ public sealed class MainForm : XtraForm
         var p = _context.Theme.Current;
         var selected = (e.State & DrawItemState.Selected) != 0;
 
-        e.Cache.FillRectangle(selected ? p.Card : p.Sidebar, e.Bounds);
+        using var clearBrush = new SolidBrush(p.Sidebar);
+        e.Graphics.FillRectangle(clearBrush, e.Bounds);
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
 
-        using var labelFont = new Font("Segoe UI", 9f, selected ? FontStyle.Bold : FontStyle.Regular);
-        using var countFont = new Font("Segoe UI Semibold", 8f);
+        var pillRect = new RectangleF(e.Bounds.X + 2f, e.Bounds.Y + 2f, e.Bounds.Width - 5f, e.Bounds.Height - 4f);
+        if (selected)
+        {
+            using var pillPath = RoundedDrawHelper.CreatePath(pillRect, 7f);
+            using var pillBrush = new SolidBrush(p.Card);
+            using var pillPen = new Pen(p.Border, 1f);
+            e.Graphics.FillPath(pillBrush, pillPath);
+            e.Graphics.DrawPath(pillPen, pillPath);
+        }
+
+        var glyph = entry.Scope switch
+        {
+            NavScope.Unassigned => MicaGlyph.Unassigned,
+            NavScope.DetachedLinks => MicaGlyph.Detached,
+            NavScope.Trash => MicaGlyph.Trash,
+            _ => MicaGlyph.AllItems
+        };
 
         var labelColor = selected ? p.Accent : (entry.IsWarning ? p.Warning : p.Text);
+        var iconColor = selected ? p.Accent : (entry.IsWarning ? p.Warning : p.Muted);
+
+        using (var bmp = MicaIcons.Render(glyph, iconColor, 16, p.Accent))
+        {
+            var iconY = e.Bounds.Y + (e.Bounds.Height - 16) / 2;
+            e.Graphics.DrawImage(bmp, e.Bounds.X + 10, iconY, 16, 16);
+        }
+
+        using var labelFont = new Font("Segoe UI", 9.5f, selected ? FontStyle.Bold : FontStyle.Regular);
+        using var countFont = new Font("Segoe UI Semibold", 8.25f);
+
         TextRenderer.DrawText(
             e.Graphics,
             entry.Label,
             labelFont,
-            new Rectangle(e.Bounds.X + 8, e.Bounds.Y, e.Bounds.Width - 46, e.Bounds.Height),
+            new Rectangle(e.Bounds.X + 33, e.Bounds.Y, Math.Max(40, e.Bounds.Width - 82), e.Bounds.Height),
             labelColor,
             TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-        var countColor = entry.IsWarning ? p.Warning : p.Muted;
+        var countText = entry.Count.ToString();
+        var countSize = TextRenderer.MeasureText(countText, countFont, Size.Empty, TextFormatFlags.NoPadding);
+        var badgeW = Math.Max(22, countSize.Width + 10);
+        var badgeRect = new RectangleF(e.Bounds.Right - badgeW - 8, e.Bounds.Y + (e.Bounds.Height - 20) / 2f, badgeW, 20f);
+        using (var badgePath = RoundedDrawHelper.CreatePath(badgeRect, 6f))
+        {
+            using var badgeBg = new SolidBrush(selected ? p.Sidebar : p.Card);
+            e.Graphics.FillPath(badgeBg, badgePath);
+        }
+
+        var countColor = entry.IsWarning ? p.Warning : (selected ? p.Text : p.Muted);
         TextRenderer.DrawText(
             e.Graphics,
-            entry.Count.ToString(),
+            countText,
             countFont,
-            new Rectangle(e.Bounds.Right - 40, e.Bounds.Y, 32, e.Bounds.Height),
+            Rectangle.Round(badgeRect),
             countColor,
-            TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.NoPrefix);
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
         e.Handled = true;
     }
@@ -1157,6 +1263,133 @@ public sealed class MainForm : XtraForm
         }
     }
 
+    private async Task ExportItemPdfAsync(Guid itemId)
+    {
+        var detailed = await _context.Items.GetDetailedByIdAsync(itemId);
+        if (detailed is null)
+        {
+            return;
+        }
+
+        using var saveDialog = new SaveFileDialog
+        {
+            Filter = "PDF Document (*.pdf)|*.pdf",
+            FileName = $"{SanitizeFileName(detailed.Title)}.pdf"
+        };
+        if (saveDialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        try
+        {
+            PdfWorkspaceExporter.ExportReport(
+                saveDialog.FileName,
+                detailed.Title,
+                _lblBreadcrumb.Text,
+                [detailed],
+                _context.Localization.CurrentLanguage);
+            MicaDialogs.ShowInfo(this, _context.Localization.GetString("Action.ExportPdf"), $"PDF saved:\n{saveDialog.FileName}");
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowError(this, Text, ex);
+        }
+    }
+
+    private async Task ExportCurrentScopePdfAsync()
+    {
+        var allDetailed = await _context.Items.ListDetailedAllAsync();
+        var scoped = await QueryCurrentScopeItemsAsync();
+        var scopedIds = scoped.Select(s => s.Id).ToHashSet();
+        var detailedInScope = allDetailed.Where(i => scopedIds.Contains(i.Id)).ToList();
+
+        using var saveDialog = new SaveFileDialog
+        {
+            Filter = "PDF Document (*.pdf)|*.pdf",
+            FileName = $"{SanitizeFileName(_lblBreadcrumb.Text)}_Report.pdf"
+        };
+        if (saveDialog.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        try
+        {
+            PdfWorkspaceExporter.ExportReport(
+                saveDialog.FileName,
+                $"Mica — {_lblBreadcrumb.Text}",
+                _lblBreadcrumb.Text,
+                detailedInScope,
+                _context.Localization.CurrentLanguage);
+            MicaDialogs.ShowInfo(this, _context.Localization.GetString("Action.ExportPdf"), $"PDF saved:\n{saveDialog.FileName}");
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowError(this, Text, ex);
+        }
+    }
+
+    private async Task CreateLinkedTaskForCodeFileAsync(string filePath)
+    {
+        try
+        {
+            _editorView.FlushPendingSave();
+            var fileName = Path.GetFileName(filePath);
+            var title = _context.Localization.CurrentLanguage == "tr"
+                ? $"{fileName} inceleme görevi"
+                : $"Review {fileName}";
+            var body = $"# {fileName}\n\nLinked source file: `{filePath}`\n\n- [ ] Inspect implementation\n- [ ] Document edge cases";
+            var item = await _context.ItemService.CreateItemAsync(title, body, _activeSpaceId);
+            await _context.ItemService.ConfigureTaskAsync(item.Id, true, WorkTaskStatus.Todo, WorkTaskPriority.Medium, null);
+            await _context.FileLinkService.AttachPhysicalPathAsync(filePath, item.Id, _activeSpaceId);
+            await NavigateToItemAsync(item.Id, recordHistory: true);
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowError(this, Text, ex);
+        }
+    }
+
+    private async Task HandleWikiLinkActivatedAsync(Guid sourceItemId, string targetTitle)
+    {
+        try
+        {
+            var allItems = await _context.Items.ListAllAsync();
+            var match = allItems.FirstOrDefault(i => string.Equals(i.Title.Trim(), targetTitle.Trim(), StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                if (match.Id != sourceItemId)
+                {
+                    var existing = await _context.Relations.FindItemRelationAsync(sourceItemId, match.Id, "wiki-link");
+                    if (existing is null)
+                    {
+                        await _context.ItemService.AddRelationAsync(sourceItemId, match.Id, "wiki-link");
+                    }
+                }
+
+                await NavigateToItemAsync(match.Id, recordHistory: true);
+                return;
+            }
+
+            var prompt = _context.Localization.CurrentLanguage == "tr"
+                ? $"'{targetTitle}' başlıklı bir öğe bulunamadı. Oluşturup wiki-bağı kurmak ister misin?"
+                : $"No item titled '{targetTitle}' exists yet. Create it and link via wiki-link?";
+            if (!MicaDialogs.Confirm(this, _context.Localization.GetString("Editor.WikiLinks"), prompt))
+            {
+                return;
+            }
+
+            var created = await _context.ItemService.CreateItemAsync(targetTitle, string.Empty, _activeSpaceId);
+            await _context.ItemService.AddRelationAsync(sourceItemId, created.Id, "wiki-link");
+            await NavigateToItemAsync(created.Id, recordHistory: true);
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowError(this, Text, ex);
+        }
+    }
+
     private async Task DeleteItemAsync(Guid itemId, bool permanent)
     {
         var prompt = permanent
@@ -1362,6 +1595,7 @@ public sealed class MainForm : XtraForm
         var theme = _context.Theme;
         var p = theme.Current;
 
+        theme.ApplyWindowChrome(this);
         BackColor = p.Canvas;
         ForeColor = p.Text;
         _topBar.BackColor = p.Sidebar;
@@ -1375,30 +1609,31 @@ public sealed class MainForm : XtraForm
         }
 
         _picBrandCrystal.Image?.Dispose();
-        _picBrandCrystal.Image = MicaIcons.Render(MicaGlyph.CrystalLogo, p.Accent, 18, p.Accent);
+        _picBrandCrystal.Image = MicaIcons.Render(MicaGlyph.CrystalLogo, p.Accent, 20, p.Accent);
 
         _lblBreadcrumb.Appearance.ForeColor = p.Text;
         _lblBreadcrumb.Appearance.Options.UseForeColor = true;
         _lblSpacesHeader.Appearance.ForeColor = p.Muted;
         _lblSpacesHeader.Appearance.Options.UseForeColor = true;
-        _lblFooterBrand.Appearance.ForeColor = p.Muted;
+        _lblFooterBrand.Appearance.ForeColor = p.Text;
         _lblFooterBrand.Appearance.Options.UseForeColor = true;
 
-        theme.StyleFlatButton(_btnSearchPill);
-        _btnSearchPill.ImageOptions.Image?.Dispose();
-        _btnSearchPill.ImageOptions.Image = MicaIcons.Render(MicaGlyph.Search, p.Muted, 14);
+        _btnSearchPill.ApplyTheme(p);
+        _btnToggleLeft.ApplyTheme(p);
+        _btnThemeToggle.Glyph = p.IsDark ? MicaGlyph.ThemeLight : MicaGlyph.ThemeDark;
+        _btnThemeToggle.ApplyTheme(p);
+        _btnLangToggle.ApplyTheme(p);
+        _btnSettings.ApplyTheme(p);
 
-        theme.StyleFlatButton(_btnLangToggle);
+        _btnMiniNewNote.ApplyTheme(p);
+        _btnMiniNewSpace.ApplyTheme(p);
+        _btnMiniLinkFile.ApplyTheme(p);
+        _btnMiniVerifyLinks.ApplyTheme(p);
+        _btnMiniImportMd.ApplyTheme(p);
+        _btnMiniExportPdf.ApplyTheme(p);
+
         theme.StyleListBox(_navFilters, p.Sidebar);
         theme.StyleTreeList(_spaceTree);
-
-        SetIconButton(_btnToggleLeft, MicaGlyph.SidebarLeft, p.Muted);
-        SetIconButton(_btnSettings, MicaGlyph.Settings, p.Muted);
-        SetIconButton(_btnMiniNewNote, MicaGlyph.NewNote, p.Muted);
-        SetIconButton(_btnMiniNewSpace, MicaGlyph.NewSpace, p.Muted);
-        SetIconButton(_btnMiniLinkFile, MicaGlyph.LinkFile, p.Muted);
-        SetIconButton(_btnMiniVerifyLinks, MicaGlyph.VerifyLinks, p.Muted);
-        SetIconButton(_btnMiniImportMd, MicaGlyph.ImportMarkdown, p.Muted);
 
         UpdateViewToggleIcons();
 
@@ -1414,17 +1649,17 @@ public sealed class MainForm : XtraForm
     private void UpdateViewToggleIcons()
     {
         var p = _context.Theme.Current;
-        SetIconButton(_btnViewEditor, MicaGlyph.ViewEditor, _activeViewMode == WorkspaceViewMode.Editor ? p.Accent : p.Muted, _activeViewMode == WorkspaceViewMode.Editor);
-        SetIconButton(_btnViewGrid, MicaGlyph.ViewTable, _activeViewMode == WorkspaceViewMode.Grid ? p.Accent : p.Muted, _activeViewMode == WorkspaceViewMode.Grid);
-        SetIconButton(_btnViewBoard, MicaGlyph.ViewBoard, _activeViewMode == WorkspaceViewMode.Board ? p.Accent : p.Muted, _activeViewMode == WorkspaceViewMode.Board);
-        SetIconButton(_btnToggleRight, MicaGlyph.SidebarRight, _rightInspectorHost.Visible ? p.Accent : p.Muted, _rightInspectorHost.Visible);
-    }
+        _btnViewEditor.IsActive = _activeViewMode == WorkspaceViewMode.Editor;
+        _btnViewGrid.IsActive = _activeViewMode == WorkspaceViewMode.Grid;
+        _btnViewBoard.IsActive = _activeViewMode == WorkspaceViewMode.Board;
+        _btnViewGraph.IsActive = _activeViewMode == WorkspaceViewMode.Graph;
+        _btnToggleRight.IsActive = _rightInspectorHost.Visible;
 
-    private void SetIconButton(SimpleButton button, MicaGlyph glyph, Color strokeColor, bool highlightCard = false)
-    {
-        _context.Theme.StyleFlatButton(button, accent: false, subtle: !highlightCard);
-        button.ImageOptions.Image?.Dispose();
-        button.ImageOptions.Image = MicaIcons.Render(glyph, strokeColor, 16);
+        _btnViewEditor.ApplyTheme(p);
+        _btnViewGrid.ApplyTheme(p);
+        _btnViewBoard.ApplyTheme(p);
+        _btnViewGraph.ApplyTheme(p);
+        _btnToggleRight.ApplyTheme(p);
     }
 
     private void ApplyLocalization()
@@ -1432,21 +1667,24 @@ public sealed class MainForm : XtraForm
         var loc = _context.Localization;
         Text = loc.GetString("App.Title");
 
-        _btnSearchPill.Text = $"  {loc.GetString("Action.SearchPlaceholder")}  (Ctrl+K)";
+        _btnSearchPill.Text = loc.GetString("Action.SearchPlaceholder");
         _lblSpacesHeader.Text = loc.GetString("Nav.Spaces").ToUpperInvariant();
-        _btnLangToggle.Text = loc.CurrentLanguage.ToUpperInvariant();
+        _btnLangToggle.BadgeText = loc.CurrentLanguage.ToUpperInvariant();
 
         _toolTip.SetToolTip(_btnToggleLeft, loc.GetString("Nav.Workspace"));
         _toolTip.SetToolTip(_btnViewEditor, loc.GetString("View.Editor"));
         _toolTip.SetToolTip(_btnViewGrid, loc.GetString("View.Grid"));
         _toolTip.SetToolTip(_btnViewBoard, loc.GetString("View.Board"));
+        _toolTip.SetToolTip(_btnViewGraph, loc.GetString("View.Graph"));
         _toolTip.SetToolTip(_btnToggleRight, loc.GetString("Action.ToggleContextPanel"));
+        _toolTip.SetToolTip(_btnThemeToggle, loc.GetString("Action.ToggleTheme"));
         _toolTip.SetToolTip(_btnSettings, loc.GetString("Action.Settings"));
         _toolTip.SetToolTip(_btnMiniNewNote, $"{loc.GetString("Action.NewItem")} (Ctrl+N)");
         _toolTip.SetToolTip(_btnMiniNewSpace, loc.GetString("Action.NewSpace"));
         _toolTip.SetToolTip(_btnMiniLinkFile, $"{loc.GetString("Action.LinkFile")} (Ctrl+O)");
         _toolTip.SetToolTip(_btnMiniVerifyLinks, loc.GetString("Action.VerifyLinks"));
         _toolTip.SetToolTip(_btnMiniImportMd, $"{loc.GetString("Action.ImportMarkdown")} (Ctrl+I)");
+        _toolTip.SetToolTip(_btnMiniExportPdf, loc.GetString("Action.ExportPdf"));
 
         _mnuNewRootSpace.Caption = loc.GetString("Action.NewSpace");
         _mnuNewSubspace.Caption = loc.GetString("Action.NewSubspace");
@@ -1465,11 +1703,12 @@ public sealed class MainForm : XtraForm
         _ = UpdateBreadcrumbAsync();
     }
 
-    private static SimpleButton CreateTopIconButton(int width, int height) => new()
+    private static MicaIconButton CreateTopIconButton(MicaGlyph glyph, int width, int height, int iconSize = 17) => new()
     {
         Size = new Size(width, height),
-        Margin = new Padding(2, 0, 2, 0),
-        ImageOptions = { Location = ImageLocation.MiddleCenter }
+        Glyph = glyph,
+        IconSize = iconSize,
+        Margin = new Padding(2, 0, 2, 0)
     };
 
     private static HashSet<Guid> CollectDescendantIds(Guid rootId, IReadOnlyList<Space> allSpaces)
