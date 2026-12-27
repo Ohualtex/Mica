@@ -11,7 +11,7 @@ namespace Mica.WinForms.Dialogs;
 /// <summary>
 /// Clean DevExpress dialog for creating or renaming a Space, styled in Crystal Charcoal.
 /// </summary>
-public sealed class SpaceEditDialog : XtraForm
+public sealed class SpaceEditDialog : MicaDialogForm
 {
     private readonly TextEdit _txtName;
     private readonly MemoEdit _txtDescription;
@@ -22,13 +22,10 @@ public sealed class SpaceEditDialog : XtraForm
         string? initialName = null,
         string? initialDescription = null,
         bool isRename = false)
+        : base(theme, useSidebarBackground: true)
     {
         var p = theme.Current;
         Text = loc.GetString(isRename ? "SpaceDialog.RenameTitle" : "SpaceDialog.NewTitle");
-        Icon = WorkspaceShellContext.LoadAppIcon();
-        BackColor = p.Sidebar;
-        ForeColor = p.Text;
-        StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -96,20 +93,12 @@ public sealed class SpaceEditDialog : XtraForm
     public string SpaceName => _txtName.Text.Trim();
 
     public string? SpaceDescription => string.IsNullOrWhiteSpace(_txtDescription.Text) ? null : _txtDescription.Text.Trim();
-
-    private static LabelControl CreateMutedLabel(string text, Color foreColor)
-    {
-        var lbl = new LabelControl { Text = text };
-        lbl.Appearance.ForeColor = foreColor;
-        lbl.Appearance.Options.UseForeColor = true;
-        return lbl;
-    }
 }
 
 /// <summary>
 /// Transparent impact-preview dialog allowing the user to choose inheritance rules before deleting a space.
 /// </summary>
-public sealed class DeleteSpaceDialog : XtraForm
+public sealed class DeleteSpaceDialog : MicaDialogForm
 {
     private sealed record SpaceChoice(Guid? Id, string Label)
     {
@@ -133,15 +122,12 @@ public sealed class DeleteSpaceDialog : XtraForm
         IReadOnlyList<Space> candidateTargetSpaces,
         ILocalizationService loc,
         MicaThemeManager theme)
+        : base(theme, useSidebarBackground: true)
     {
         _preview = preview;
         var p = theme.Current;
 
         Text = loc.GetString("DeleteSpace.Title");
-        Icon = WorkspaceShellContext.LoadAppIcon();
-        BackColor = p.Sidebar;
-        ForeColor = p.Text;
-        StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -330,7 +316,7 @@ public sealed class DeleteSpaceDialog : XtraForm
 /// <summary>
 /// Generic Crystal Charcoal dialog for linking two items or two spaces with a semantic relation label.
 /// </summary>
-public sealed class LinkRelationDialog : XtraForm
+public sealed class LinkRelationDialog : MicaDialogForm
 {
     private sealed record TargetChoice(Guid Id, string Name)
     {
@@ -346,13 +332,10 @@ public sealed class LinkRelationDialog : XtraForm
         string targetCaption,
         ILocalizationService loc,
         MicaThemeManager theme)
+        : base(theme, useSidebarBackground: true)
     {
         var p = theme.Current;
         Text = dialogTitle;
-        Icon = WorkspaceShellContext.LoadAppIcon();
-        BackColor = p.Sidebar;
-        ForeColor = p.Text;
-        StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;

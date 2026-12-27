@@ -8,7 +8,7 @@ namespace Mica.WinForms.Dialogs;
 /// <summary>
 /// Settings dialog configuring UI language (EN/TR), System/Dark/Light Crystal Charcoal mode, and BYOK AI credentials (DPAPI).
 /// </summary>
-public sealed class SettingsDialog : XtraForm
+public sealed class SettingsDialog : MicaDialogForm
 {
     private sealed record LanguageOption(string Code, string Display)
     {
@@ -30,16 +30,13 @@ public sealed class SettingsDialog : XtraForm
     private readonly SimpleButton _btnClearKey;
 
     public SettingsDialog(WorkspaceShellContext context)
+        : base(context.Theme)
     {
         _context = context;
         var loc = context.Localization;
         var pal = context.Theme.Current;
 
         Text = loc.GetString("Settings.Title");
-        Icon = WorkspaceShellContext.LoadAppIcon();
-        BackColor = pal.Canvas;
-        ForeColor = pal.Text;
-        StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;

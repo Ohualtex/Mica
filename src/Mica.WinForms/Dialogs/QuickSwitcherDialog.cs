@@ -9,7 +9,7 @@ namespace Mica.WinForms.Dialogs;
 /// <summary>
 /// Centered Ctrl+K quick switcher modal for jumping to any item, space, or link verification command.
 /// </summary>
-public sealed class QuickSwitcherDialog : XtraForm
+public sealed class QuickSwitcherDialog : MicaDialogForm
 {
     public enum QuickActionKind
     {
@@ -17,6 +17,7 @@ public sealed class QuickSwitcherDialog : XtraForm
         OpenSpace,
         CreateNote,
         LinkFile,
+        LinkFolder,
         VerifyLinks
     }
 
@@ -35,10 +36,10 @@ public sealed class QuickSwitcherDialog : XtraForm
         IReadOnlyList<Space> spaces,
         MicaThemeManager theme,
         string placeholder)
+        : base(theme)
     {
         var p = theme.Current;
         FormBorderStyle = FormBorderStyle.None;
-        StartPosition = FormStartPosition.CenterParent;
         ShowInTaskbar = false;
         ClientSize = new Size(520, 340);
         BackColor = p.Border;
@@ -46,7 +47,8 @@ public sealed class QuickSwitcherDialog : XtraForm
         _allEntries =
         [
             new QuickEntry(QuickActionKind.CreateNote, null, "New Note / Item", "Ctrl+N"),
-            new QuickEntry(QuickActionKind.LinkFile, null, "Link File / Folder", "Ctrl+O"),
+            new QuickEntry(QuickActionKind.LinkFile, null, "Link File", "Ctrl+O"),
+            new QuickEntry(QuickActionKind.LinkFolder, null, "Link Code Folder", "Codebase"),
             new QuickEntry(QuickActionKind.VerifyLinks, null, "Verify Physical File Links", "Check Detached")
         ];
 
