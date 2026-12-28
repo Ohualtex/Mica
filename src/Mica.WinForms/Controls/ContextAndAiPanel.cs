@@ -342,8 +342,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         theme.StyleListBox(_lstActivityLogs, p.Sidebar);
         theme.StyleListBox(_chkSuggestedTags, p.Canvas);
 
-        _rtfCodePreview.BackColor = p.Canvas;
-        _rtfCodePreview.ForeColor = p.Text;
+        theme.StyleRichTextBox(_rtfCodePreview, p.Canvas);
         _codeSymbolsPanel.BackColor = p.Sidebar;
         RenderCodeSymbols(_currentSymbols);
 

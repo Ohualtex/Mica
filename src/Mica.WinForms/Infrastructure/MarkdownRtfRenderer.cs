@@ -22,7 +22,7 @@ public static class MarkdownRtfRenderer
         AppendRtfColor(sb, palette.Warning); // \cf5
         AppendRtfColor(sb, palette.Card);    // \cf6 / \highlight6
         sb.Append('}');
-        sb.Append(@"\viewkind4\uc1\pard\f0\fs21\cf1 ");
+        sb.Append(@"\viewkind4\uc1\pard\f0\fs20\cf1 ");
 
         if (string.IsNullOrWhiteSpace(markdown))
         {
@@ -65,55 +65,55 @@ public static class MarkdownRtfRenderer
 
             if (string.IsNullOrWhiteSpace(trimmed))
             {
-                sb.Append(@"\pard\fs12\par\fs21\cf1 ");
+                sb.Append(@"\pard\fs10\par\fs20\cf1 ");
                 continue;
             }
 
             if (trimmed.StartsWith("### ", StringComparison.Ordinal))
             {
-                sb.Append(@"\pard\sa80\f0\fs24\b\cf1 ");
+                sb.Append(@"\pard\sa70\sl276\slmult1\f0\fs22\b\cf1 ");
                 AppendInlineMarkdown(sb, trimmed[4..]);
-                sb.Append(@"\b0\fs21\par ");
+                sb.Append(@"\b0\fs20\par ");
             }
             else if (trimmed.StartsWith("## ", StringComparison.Ordinal))
             {
-                sb.Append(@"\pard\sb120\sa80\f0\fs27\b\cf3 ");
+                sb.Append(@"\pard\sb110\sa70\sl276\slmult1\f0\fs25\b\cf3 ");
                 AppendInlineMarkdown(sb, trimmed[3..]);
-                sb.Append(@"\b0\fs21\cf1\par ");
+                sb.Append(@"\b0\fs20\cf1\par ");
             }
             else if (trimmed.StartsWith("# ", StringComparison.Ordinal))
             {
-                sb.Append(@"\pard\sb140\sa120\f0\fs33\b\cf1 ");
+                sb.Append(@"\pard\sb120\sa100\sl288\slmult1\f0\fs30\b\cf1 ");
                 AppendInlineMarkdown(sb, trimmed[2..]);
-                sb.Append(@"\b0\fs21\par ");
+                sb.Append(@"\b0\fs20\par ");
             }
             else if (trimmed.StartsWith("> ", StringComparison.Ordinal))
             {
-                sb.Append(@"\pard\li220\sa60\f0\fs21\cf3\b |\b0  \cf2\i ");
+                sb.Append(@"\pard\li220\sa60\sl276\slmult1\f0\fs20\cf3\b |\b0  \cf2\i ");
                 AppendInlineMarkdown(sb, trimmed[2..]);
                 sb.Append(@"\i0\cf1\par ");
             }
             else if (trimmed.StartsWith("- [x] ", StringComparison.OrdinalIgnoreCase))
             {
-                sb.Append(@"\pard\li180\sa50\f0\fs21\cf4 [x] \cf1 ");
+                sb.Append(@"\pard\li180\sa55\sl276\slmult1\f0\fs20\cf4 [x] \cf1 ");
                 AppendInlineMarkdown(sb, trimmed[6..]);
                 sb.Append(@"\par ");
             }
             else if (trimmed.StartsWith("- [ ] ", StringComparison.Ordinal))
             {
-                sb.Append(@"\pard\li180\sa50\f0\fs21\cf2 [ ] \cf1 ");
+                sb.Append(@"\pard\li180\sa55\sl276\slmult1\f0\fs20\cf2 [ ] \cf1 ");
                 AppendInlineMarkdown(sb, trimmed[6..]);
                 sb.Append(@"\par ");
             }
             else if (trimmed.StartsWith("- ", StringComparison.Ordinal) || trimmed.StartsWith("* ", StringComparison.Ordinal))
             {
-                sb.Append(@"\pard\li180\sa50\f0\fs21\cf3 \u8226? \cf1 ");
+                sb.Append(@"\pard\li180\sa55\sl276\slmult1\f0\fs20\cf3 \u8226? \cf1 ");
                 AppendInlineMarkdown(sb, trimmed[2..]);
                 sb.Append(@"\par ");
             }
             else
             {
-                sb.Append(@"\pard\sa70\f0\fs21\cf1 ");
+                sb.Append(@"\pard\sa70\sl276\slmult1\f0\fs20\cf1 ");
                 AppendInlineMarkdown(sb, trimmed);
                 sb.Append(@"\par ");
             }
@@ -144,7 +144,7 @@ public static class MarkdownRtfRenderer
             sb.Append(@"\highlight0\par ");
         }
 
-        sb.Append(@"\pard\fs10\par\f0\fs21\cf1 ");
+        sb.Append(@"\pard\fs10\par\f0\fs20\cf1 ");
     }
 
     private static void AppendInlineMarkdown(StringBuilder sb, string text)
@@ -186,9 +186,9 @@ public static class MarkdownRtfRenderer
                 var end = text.IndexOf('`', i + 1);
                 if (end > i + 1)
                 {
-                    sb.Append(@"\f1\fs19\cf3\highlight6  ");
+                    sb.Append(@"\f1\fs19\cf3 ");
                     AppendEscapedText(sb, text[(i + 1)..end]);
-                    sb.Append(@" \highlight0\cf1\f0\fs21 ");
+                    sb.Append(@"\cf1\f0\fs20 ");
                     i = end + 1;
                     continue;
                 }

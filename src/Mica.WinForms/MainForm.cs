@@ -49,6 +49,7 @@ public sealed class MainForm : XtraForm
     private readonly Panel _topDivider;
     private readonly MicaIconButton _btnToggleLeft;
     private readonly PictureBox _picBrandCrystal;
+    private readonly LabelControl _lblBrandName;
     private readonly LabelControl _lblBreadcrumb;
     private readonly FlowLayoutPanel _tabStrip;
     private readonly MicaPillButton _btnSearchPill;
@@ -74,11 +75,8 @@ public sealed class MainForm : XtraForm
     private readonly LabelControl _lblSpacesHeader;
     private readonly TreeList _spaceTree;
     private readonly Panel _leftFooterDivider;
-    private readonly LabelControl _lblFooterBrand;
-    private readonly FlowLayoutPanel _footerActions;
-    private readonly MicaIconButton _btnThemeToggle;
-    private readonly MicaIconButton _btnLangToggle;
-    private readonly MicaIconButton _btnSettings;
+    private readonly Panel _leftFooterHost;
+    private readonly MicaButton _btnSettings;
 
     // Space Right-Click Popup Menu (DevExpress BarManager) & Toast AlertControl
     private readonly BarManager _barManager;
@@ -171,19 +169,22 @@ public sealed class MainForm : XtraForm
         {
             Size = new Size(20, 32),
             SizeMode = PictureBoxSizeMode.CenterImage,
-            Margin = new Padding(6, 0, 4, 0)
+            Margin = new Padding(8, 0, 4, 0)
         };
-        _lblBreadcrumb = new LabelControl { Text = "All Items", Margin = new Padding(2, 7, 10, 0) };
-        _lblBreadcrumb.Appearance.Font = new Font("Segoe UI Semibold", 9.5f);
+        _lblBrandName = new LabelControl { Text = "Mica", Margin = new Padding(0, 7, 8, 0) };
+        _lblBrandName.Appearance.Font = new Font("Segoe UI Semibold", 10f);
+
+        _lblBreadcrumb = new LabelControl { Text = "All Items", Margin = new Padding(0, 8, 10, 0) };
+        _lblBreadcrumb.Appearance.Font = new Font("Segoe UI", 9f);
 
         _tabStrip = new FlowLayoutPanel
         {
             AutoSize = true,
             WrapContents = false,
-            Margin = new Padding(4, 2, 0, 0)
+            Margin = new Padding(2, 2, 0, 0)
         };
 
-        topLeft.Controls.AddRange(new Control[] { _btnToggleLeft, _picBrandCrystal, _lblBreadcrumb, _tabStrip });
+        topLeft.Controls.AddRange(new Control[] { _btnToggleLeft, _picBrandCrystal, _lblBrandName, _lblBreadcrumb, _tabStrip });
 
         var topRight = new FlowLayoutPanel
         {
@@ -416,53 +417,19 @@ public sealed class MainForm : XtraForm
         };
 
         _leftFooterDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 5, 0, 5) };
-        var footerRow = new Panel { Dock = DockStyle.Fill, Height = 34, Padding = new Padding(2, 4, 2, 0) };
-        _lblFooterBrand = new LabelControl
+        _leftFooterHost = new Panel { Dock = DockStyle.Fill, Height = 34, Padding = new Padding(0, 3, 0, 0) };
+        _btnSettings = new MicaButton
         {
-            Dock = DockStyle.Left,
-            AutoSizeMode = LabelAutoSizeMode.None,
-            Width = 110,
-            Text = "Mica",
-            Padding = new Padding(2, 5, 0, 0)
+            Dock = DockStyle.Fill,
+            Kind = MicaButtonKind.Ghost,
+            Glyph = MicaGlyph.Settings,
+            AlignLeft = true,
+            CornerRadius = 7,
+            Font = new Font("Segoe UI Semibold", 9f)
         };
-        _lblFooterBrand.Appearance.Font = new Font("Segoe UI Semibold", 9.5f);
-
-        _footerActions = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Right,
-            AutoSize = false,
-            Size = new Size(108, 30),
-            WrapContents = false,
-            Padding = new Padding(0)
-        };
-        _btnThemeToggle = CreateTopIconButton(MicaGlyph.ThemeLight, 30, 28, 16);
-        _btnThemeToggle.Click += (_, _) =>
-        {
-            var nextMode = _context.Theme.Current.IsDark ? MicaThemeMode.Light : MicaThemeMode.Dark;
-            _context.Preferences.ThemeMode = nextMode;
-            _context.Preferences.Save();
-            _context.Theme.SetMode(nextMode);
-        };
-        _btnLangToggle = new MicaIconButton
-        {
-            Size = new Size(34, 28),
-            BadgeText = "EN",
-            Margin = new Padding(2, 0, 2, 0),
-            Font = new Font("Segoe UI Semibold", 8.25f)
-        };
-        _btnLangToggle.Click += (_, _) =>
-        {
-            var next = _context.Localization.CurrentLanguage == "en" ? "tr" : "en";
-            _context.Preferences.Language = next;
-            _context.Preferences.Save();
-            _context.Localization.SetLanguage(next);
-        };
-        _btnSettings = CreateTopIconButton(MicaGlyph.Settings, 30, 28, 16);
         _btnSettings.Click += async (_, _) => await OpenSettingsAsync();
 
-        _footerActions.Controls.AddRange([_btnThemeToggle, _btnLangToggle, _btnSettings]);
-        footerRow.Controls.Add(_lblFooterBrand);
-        footerRow.Controls.Add(_footerActions);
+        _leftFooterHost.Controls.Add(_btnSettings);
 
         leftLayout.Controls.Add(miniIconBar, 0, 0);
         leftLayout.Controls.Add(_leftIconsDivider, 0, 1);
@@ -470,7 +437,7 @@ public sealed class MainForm : XtraForm
         leftLayout.Controls.Add(spacesHeaderHost, 0, 3);
         leftLayout.Controls.Add(_spaceTree, 0, 4);
         leftLayout.Controls.Add(_leftFooterDivider, 0, 5);
-        leftLayout.Controls.Add(footerRow, 0, 6);
+        leftLayout.Controls.Add(_leftFooterHost, 0, 6);
         _leftSidebar.Controls.Add(leftLayout);
 
         // --- Center View Host ---
@@ -551,8 +518,13 @@ public sealed class MainForm : XtraForm
         Controls.Add(_topDivider);
         Controls.Add(_topBar);
 
-        _context.Localization.LanguageChanged += (_, _) => ApplyLocalization();
-        _context.Theme.ThemeChanged += (_, _) => ApplyTheme();
+        _context.Localization.LanguageChanged += OnLanguageChanged;
+        _context.Theme.ThemeChanged += OnThemeChanged;
+        FormClosed += (_, _) =>
+        {
+            _context.Localization.LanguageChanged -= OnLanguageChanged;
+            _context.Theme.ThemeChanged -= OnThemeChanged;
+        };
 
         ApplyTheme();
         ApplyLocalization();
@@ -825,7 +797,7 @@ public sealed class MainForm : XtraForm
         if (_selectedItemId.HasValue && !_openTabIds.Contains(_selectedItemId.Value) && _activeScope != NavScope.Trash)
         {
             _openTabIds.Add(_selectedItemId.Value);
-            if (_openTabIds.Count > 5)
+            while (_openTabIds.Count > 3)
             {
                 _openTabIds.RemoveAt(0);
             }
@@ -883,13 +855,13 @@ public sealed class MainForm : XtraForm
                 }
 
                 var isActive = _selectedItemId == tabId;
-                var titleText = item.Title.Length > 20 ? item.Title[..18] + ".." : item.Title;
+                var titleText = item.Title.Length > 18 ? item.Title[..16] + ".." : item.Title;
                 using var tabFont = new Font("Segoe UI", 8.5f, isActive ? FontStyle.Bold : FontStyle.Regular);
                 var measuredWidth = TextRenderer.MeasureText(titleText, tabFont, Size.Empty, TextFormatFlags.NoPadding).Width;
 
                 var pill = new Panel
                 {
-                    Size = new Size(Math.Clamp(measuredWidth + 36, 74, 184), 28),
+                    Size = new Size(Math.Clamp(measuredWidth + 36, 74, 158), 28),
                     Padding = new Padding(10, 0, 6, 0),
                     Margin = new Padding(0, 1, 5, 0),
                     BackColor = isActive ? p.Canvas : p.Card,
@@ -949,8 +921,16 @@ public sealed class MainForm : XtraForm
                 _tabStrip.Controls.Add(pill);
             }
 
-            var btnNewTab = new SimpleButton { Size = new Size(26, 26), Text = "+", Margin = new Padding(2, 1, 0, 0) };
-            _context.Theme.StyleFlatButton(btnNewTab, subtle: true);
+            var btnNewTab = new MicaButton
+            {
+                Size = new Size(28, 28),
+                Text = "+",
+                Kind = MicaButtonKind.Ghost,
+                CornerRadius = 6,
+                Margin = new Padding(2, 1, 0, 0),
+                Font = new Font("Segoe UI Semibold", 10.5f)
+            };
+            btnNewTab.ApplyTheme(p);
             btnNewTab.Click += async (_, _) => await CreateNewItemAsync();
             _tabStrip.Controls.Add(btnNewTab);
         }
@@ -1862,6 +1842,22 @@ public sealed class MainForm : XtraForm
         }
     }
 
+    private void OnLanguageChanged(object? sender, EventArgs e)
+    {
+        if (!IsDisposed)
+        {
+            ApplyLocalization();
+        }
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        if (!IsDisposed)
+        {
+            ApplyTheme();
+        }
+    }
+
     private void ApplyTheme()
     {
         var theme = _context.Theme;
@@ -1883,19 +1879,16 @@ public sealed class MainForm : XtraForm
         _picBrandCrystal.Image?.Dispose();
         _picBrandCrystal.Image = MicaIcons.Render(MicaGlyph.CrystalLogo, p.Accent, 20, p.Accent);
 
-        _lblBreadcrumb.Appearance.ForeColor = p.Text;
+        _lblBrandName.Appearance.ForeColor = p.Text;
+        _lblBrandName.Appearance.Options.UseForeColor = true;
+        _lblBreadcrumb.Appearance.ForeColor = p.Muted;
         _lblBreadcrumb.Appearance.Options.UseForeColor = true;
         _lblSpacesHeader.Appearance.ForeColor = p.Muted;
         _lblSpacesHeader.Appearance.Options.UseForeColor = true;
-        _lblFooterBrand.Appearance.ForeColor = p.Text;
-        _lblFooterBrand.Appearance.Options.UseForeColor = true;
 
         _btnSearchPill.ApplyTheme(p);
         _btnToggleLeft.ApplyTheme(p);
-        _footerActions.BackColor = p.Sidebar;
-        _btnThemeToggle.Glyph = p.IsDark ? MicaGlyph.ThemeLight : MicaGlyph.ThemeDark;
-        _btnThemeToggle.ApplyTheme(p);
-        _btnLangToggle.ApplyTheme(p);
+        _leftFooterHost.BackColor = p.Sidebar;
         _btnSettings.ApplyTheme(p);
 
         _btnMiniNewNote.ApplyTheme(p);
@@ -1946,7 +1939,7 @@ public sealed class MainForm : XtraForm
 
         _btnSearchPill.Text = loc.GetString("Action.SearchPlaceholder");
         _lblSpacesHeader.Text = loc.GetString("Nav.Spaces").ToUpperInvariant();
-        _btnLangToggle.BadgeText = loc.CurrentLanguage.ToUpperInvariant();
+        _btnSettings.Text = loc.GetString("Action.Settings");
 
         _toolTip.SetToolTip(_btnToggleLeft, loc.GetString("Nav.Workspace"));
         _toolTip.SetToolTip(_btnViewEditor, loc.GetString("View.Editor"));
@@ -1954,7 +1947,6 @@ public sealed class MainForm : XtraForm
         _toolTip.SetToolTip(_btnViewBoard, loc.GetString("View.Board"));
         _toolTip.SetToolTip(_btnViewGraph, loc.GetString("View.Graph"));
         _toolTip.SetToolTip(_btnToggleRight, loc.GetString("Action.ToggleContextPanel"));
-        _toolTip.SetToolTip(_btnThemeToggle, loc.GetString("Action.ToggleTheme"));
         _toolTip.SetToolTip(_btnSettings, loc.GetString("Action.Settings"));
         _toolTip.SetToolTip(_btnMiniNewNote, $"{loc.GetString("Action.NewItem")} (Ctrl+N)");
         _toolTip.SetToolTip(_btnMiniNewSpace, loc.GetString("Action.NewSpace"));
