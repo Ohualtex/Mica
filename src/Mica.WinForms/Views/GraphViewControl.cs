@@ -391,9 +391,9 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             var angle = (2.0 * Math.PI * i) / _nodes.Count;
             var ring = _nodes[i].Kind switch
             {
-                GraphNodeKind.Space => 110f,
-                GraphNodeKind.FileLink => 260f,
-                _ => 185f
+                GraphNodeKind.Space => 150f,
+                GraphNodeKind.FileLink => 340f,
+                _ => 245f
             };
             _nodes[i].X = (float)(Math.Cos(angle) * ring);
             _nodes[i].Y = (float)(Math.Sin(angle) * ring);
@@ -403,7 +403,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         var dispY = new float[_nodes.Count];
         var indexOf = _nodes.Select((n, idx) => (n, idx)).ToDictionary(x => x.n, x => x.idx);
 
-        for (var iter = 0; iter < 75; iter++)
+        for (var iter = 0; iter < 120; iter++)
         {
             Array.Clear(dispX);
             Array.Clear(dispY);
@@ -417,7 +417,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                     var dy = _nodes[i].Y - _nodes[j].Y;
                     var distSq = dx * dx + dy * dy + 0.01f;
                     var dist = MathF.Sqrt(distSq);
-                    var force = 4200f / distSq;
+                    var force = 16500f / distSq;
                     var fx = (dx / dist) * force;
                     var fy = (dy / dist) * force;
                     dispX[i] += fx;
@@ -438,8 +438,8 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                 var dx = _nodes[b].X - _nodes[a].X;
                 var dy = _nodes[b].Y - _nodes[a].Y;
                 var dist = MathF.Sqrt(dx * dx + dy * dy) + 0.01f;
-                var targetDist = edge.From.Kind == GraphNodeKind.Space && edge.To.Kind != GraphNodeKind.Space ? 105f : 125f;
-                var pull = (dist - targetDist) * 0.06f;
+                var targetDist = edge.From.Kind == GraphNodeKind.Space && edge.To.Kind != GraphNodeKind.Space ? 155f : 195f;
+                var pull = (dist - targetDist) * 0.055f;
                 var fx = (dx / dist) * pull;
                 var fy = (dy / dist) * pull;
                 dispX[a] += fx;
@@ -451,13 +451,13 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             // Weak center gravity
             for (var i = 0; i < _nodes.Count; i++)
             {
-                dispX[i] -= _nodes[i].X * 0.025f;
-                dispY[i] -= _nodes[i].Y * 0.025f;
+                dispX[i] -= _nodes[i].X * 0.008f;
+                dispY[i] -= _nodes[i].Y * 0.008f;
 
                 var mag = MathF.Sqrt(dispX[i] * dispX[i] + dispY[i] * dispY[i]);
                 if (mag > 0.1f)
                 {
-                    var clamped = MathF.Min(mag, 18f);
+                    var clamped = MathF.Min(mag, 22f);
                     _nodes[i].X += (dispX[i] / mag) * clamped;
                     _nodes[i].Y += (dispY[i] / mag) * clamped;
                 }
@@ -591,7 +591,16 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             }
 
             var textColor = dimmed ? Color.FromArgb(95, p.Muted) : p.Text;
-            var labelRect = new Rectangle((int)(pt.X - 75), (int)(pt.Y + r + 3), 150, 18);
+            var labelRect = new Rectangle((int)(pt.X - 78), (int)(pt.Y + r + 4), 156, 18);
+            var textSize = TextRenderer.MeasureText(node.Label, nodeFont, labelRect.Size, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            var pillW = Math.Min(156, textSize.Width + 10);
+            var pillRect = new RectangleF(pt.X - pillW * 0.5f, pt.Y + r + 4, pillW, 18);
+            using (var pillBg = new SolidBrush(Color.FromArgb(205, p.Canvas)))
+            using (var pillPath = RoundedDrawHelper.CreatePath(pillRect, 4f))
+            {
+                g.FillPath(pillBg, pillPath);
+            }
+
             TextRenderer.DrawText(
                 g,
                 node.Label,

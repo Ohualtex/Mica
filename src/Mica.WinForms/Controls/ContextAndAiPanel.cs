@@ -132,10 +132,10 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
         _lblFilesCap = CreateSectionHeader();
         _lstFiles = new ListBoxControl { Dock = DockStyle.Top, Height = 86 };
-        _btnAttachFile = new SimpleButton { Size = new Size(88, 26) };
-        _btnOpenFile = new SimpleButton { Size = new Size(56, 26) };
-        _btnRelinkFile = new SimpleButton { Size = new Size(78, 26) };
-        _btnVerifyLinks = new SimpleButton { Size = new Size(88, 26) };
+        _btnAttachFile = new SimpleButton { Size = new Size(106, 26) };
+        _btnOpenFile = new SimpleButton { Size = new Size(58, 26) };
+        _btnRelinkFile = new SimpleButton { Size = new Size(82, 26) };
+        _btnVerifyLinks = new SimpleButton { Size = new Size(92, 26) };
         _btnAttachFile.Click += async (_, _) => await AttachFileToCurrentItemAsync();
         _btnOpenFile.Click += (_, _) => OpenSelectedFile();
         _btnRelinkFile.Click += async (_, _) => await RelinkSelectedFileAsync();
@@ -201,9 +201,9 @@ public sealed class ContextAndAiPanel : XtraUserControl
         };
 
         _btnAttachCodeFolder = new SimpleButton { Size = new Size(92, 26) };
-        _btnOpenVsCode = new SimpleButton { Size = new Size(76, 26) };
-        _btnCreateLinkedTask = new SimpleButton { Size = new Size(102, 26), Enabled = false };
-        _btnInsertRef = new SimpleButton { Size = new Size(78, 26), Enabled = false };
+        _btnOpenVsCode = new SimpleButton { Size = new Size(68, 26) };
+        _btnCreateLinkedTask = new SimpleButton { Size = new Size(104, 26), Enabled = false };
+        _btnInsertRef = new SimpleButton { Size = new Size(84, 26), Enabled = false };
         _btnAttachCodeFolder.Click += async (_, _) => await AttachCodeFolderAsync();
         _btnOpenVsCode.Click += (_, _) => OpenCurrentCodeInVsCode();
         _btnCreateLinkedTask.Click += (_, _) => CreateLinkedTaskFromSelectedCodeFile();
@@ -439,7 +439,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
     public void ApplyLocalization(ILocalizationService loc)
     {
-        _tabContext.Text = loc.GetString("Panel.ContextTab");
+        _tabContext.Text = loc.GetString("Panel.ContextTab").Replace("&", "&&");
         _tabCodebase.Text = loc.GetString("Panel.CodebaseTab");
         _tabAi.Text = loc.GetString("Panel.AiTab");
         _tabLogs.Text = loc.GetString("Panel.ActivityTab");

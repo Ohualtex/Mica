@@ -75,6 +75,7 @@ public sealed class MainForm : XtraForm
     private readonly TreeList _spaceTree;
     private readonly Panel _leftFooterDivider;
     private readonly LabelControl _lblFooterBrand;
+    private readonly FlowLayoutPanel _footerActions;
     private readonly MicaIconButton _btnThemeToggle;
     private readonly MicaIconButton _btnLangToggle;
     private readonly MicaIconButton _btnSettings;
@@ -194,7 +195,7 @@ public sealed class MainForm : XtraForm
 
         _btnSearchPill = new MicaPillButton
         {
-            Size = new Size(256, 32),
+            Size = new Size(280, 32),
             Margin = new Padding(0, 0, 12, 0),
             Glyph = MicaGlyph.Search,
             ShortcutText = "Ctrl + K",
@@ -230,6 +231,7 @@ public sealed class MainForm : XtraForm
         _leftDivider = new Panel { Dock = DockStyle.Left, Width = 1 };
 
         var leftLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7 };
+        leftLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 11));
         leftLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 146));
@@ -414,14 +416,22 @@ public sealed class MainForm : XtraForm
         };
 
         _leftFooterDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 5, 0, 5) };
-        var footerRow = new Panel { Dock = DockStyle.Fill, Height = 34, Padding = new Padding(2, 4, 0, 0) };
-        _lblFooterBrand = new LabelControl { Dock = DockStyle.Left, Text = "Mica", Padding = new Padding(2, 5, 0, 0) };
-        _lblFooterBrand.Appearance.Font = new Font("Segoe UI Semibold", 9f);
+        var footerRow = new Panel { Dock = DockStyle.Fill, Height = 34, Padding = new Padding(2, 4, 2, 0) };
+        _lblFooterBrand = new LabelControl
+        {
+            Dock = DockStyle.Left,
+            AutoSizeMode = LabelAutoSizeMode.None,
+            Width = 110,
+            Text = "Mica",
+            Padding = new Padding(2, 5, 0, 0)
+        };
+        _lblFooterBrand.Appearance.Font = new Font("Segoe UI Semibold", 9.5f);
 
-        var footerActions = new FlowLayoutPanel
+        _footerActions = new FlowLayoutPanel
         {
             Dock = DockStyle.Right,
-            AutoSize = true,
+            AutoSize = false,
+            Size = new Size(108, 30),
             WrapContents = false,
             Padding = new Padding(0)
         };
@@ -450,9 +460,9 @@ public sealed class MainForm : XtraForm
         _btnSettings = CreateTopIconButton(MicaGlyph.Settings, 30, 28, 16);
         _btnSettings.Click += async (_, _) => await OpenSettingsAsync();
 
-        footerActions.Controls.AddRange([_btnThemeToggle, _btnLangToggle, _btnSettings]);
+        _footerActions.Controls.AddRange([_btnThemeToggle, _btnLangToggle, _btnSettings]);
         footerRow.Controls.Add(_lblFooterBrand);
-        footerRow.Controls.Add(footerActions);
+        footerRow.Controls.Add(_footerActions);
 
         leftLayout.Controls.Add(miniIconBar, 0, 0);
         leftLayout.Controls.Add(_leftIconsDivider, 0, 1);
@@ -511,7 +521,7 @@ public sealed class MainForm : XtraForm
 
         // --- Right Collapsible Inspector (HIDDEN BY DEFAULT!) ---
         _rightDivider = new Panel { Dock = DockStyle.Right, Width = 1, Visible = false };
-        _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 370, Visible = false };
+        _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 408, Visible = false };
         _contextPanel = new ContextAndAiPanel(_context);
         _contextPanel.WorkspaceMutated += async (_, _) => await RefreshWorkspaceAsync();
         _contextPanel.ItemNavigationRequested += async (_, targetItemId) =>
@@ -1750,6 +1760,7 @@ public sealed class MainForm : XtraForm
 
         _btnSearchPill.ApplyTheme(p);
         _btnToggleLeft.ApplyTheme(p);
+        _footerActions.BackColor = p.Sidebar;
         _btnThemeToggle.Glyph = p.IsDark ? MicaGlyph.ThemeLight : MicaGlyph.ThemeDark;
         _btnThemeToggle.ApplyTheme(p);
         _btnLangToggle.ApplyTheme(p);

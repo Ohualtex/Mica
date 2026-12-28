@@ -238,7 +238,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         };
 
         // --- Left Card-Row Strip ---
-        _itemStripHost = new Panel { Dock = DockStyle.Left, Width = 250, Padding = new Padding(8) };
+        _itemStripHost = new Panel { Dock = DockStyle.Left, Width = 224, Padding = new Padding(8) };
         _stripDivider = new Panel { Dock = DockStyle.Left, Width = 1 };
 
         _itemContextMenu = new ContextMenuStrip();
@@ -353,6 +353,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             ColumnCount = 1,
             RowCount = 8
         };
+        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -452,7 +453,14 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             Dock = DockStyle.Fill,
             Horizontal = true,
             BorderStyle = BorderStyles.NoBorder,
-            SplitterPosition = 360
+            FixedPanel = SplitFixedPanel.None
+        };
+        _splitContainer.SizeChanged += (_, _) =>
+        {
+            if (_displayMode == MarkdownDisplayMode.Split && _splitContainer.Width > 220)
+            {
+                _splitContainer.SplitterPosition = _splitContainer.Width / 2;
+            }
         };
         _splitContainer.Panel1.Padding = new Padding(0, 0, 8, 0);
         _splitContainer.Panel2.Padding = new Padding(8, 0, 0, 0);
@@ -483,14 +491,15 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         {
             Dock = DockStyle.Fill,
             AutoSize = true,
+            WrapContents = false,
             FlowDirection = FlowDirection.RightToLeft,
-            Padding = new Padding(0, 10, 0, 0)
+            Padding = new Padding(0, 8, 0, 0)
         };
-        _btnSave = new SimpleButton { Size = new Size(105, 30), Margin = new Padding(8, 0, 0, 0) };
-        _btnExportMd = new SimpleButton { Size = new Size(130, 30), Margin = new Padding(8, 0, 0, 0) };
-        _btnExportPdf = new SimpleButton { Size = new Size(118, 30), Margin = new Padding(8, 0, 0, 0) };
-        _btnDelete = new SimpleButton { Size = new Size(130, 30), Margin = new Padding(8, 0, 0, 0) };
-        _btnRestore = new SimpleButton { Size = new Size(110, 30), Margin = new Padding(8, 0, 0, 0), Visible = false };
+        _btnSave = new SimpleButton { Size = new Size(102, 30), Margin = new Padding(8, 0, 0, 0) };
+        _btnExportMd = new SimpleButton { Size = new Size(122, 30), Margin = new Padding(8, 0, 0, 0) };
+        _btnExportPdf = new SimpleButton { Size = new Size(116, 30), Margin = new Padding(8, 0, 0, 0) };
+        _btnDelete = new SimpleButton { Size = new Size(114, 30), Margin = new Padding(8, 0, 0, 0) };
+        _btnRestore = new SimpleButton { Size = new Size(104, 30), Margin = new Padding(8, 0, 0, 0), Visible = false };
 
         _btnSave.Click += (_, _) => CommitPendingChanges(isSilent: false);
         _btnExportMd.Click += (_, _) =>
@@ -712,7 +721,9 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             try
             {
                 _txtTitle.Text = selectedItem.Title;
-                _memoContent.Text = selectedItem.ContentMarkdown;
+                _memoContent.Text = (selectedItem.ContentMarkdown ?? string.Empty)
+                    .Replace("\r\n", "\n")
+                    .Replace("\n", Environment.NewLine);
                 _tglTask.IsOn = selectedItem.IsTaskEnabled;
                 _cmbStatus.SelectedItem = selectedItem.TaskStatus == WorkTaskStatus.None ? WorkTaskStatus.Todo : selectedItem.TaskStatus;
                 _cmbPriority.SelectedItem = selectedItem.Priority;
@@ -1042,12 +1053,12 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         foreach (var link in links)
         {
             var target = link.TargetTitle;
-            var label = string.IsNullOrWhiteSpace(link.Alias) ? $"[[{target}]]" : $"[[{link.Alias}]]";
+            var rawLabel = string.IsNullOrWhiteSpace(link.Alias) ? $"[[{target}]]" : $"[[{link.Alias}]]";
             var chip = new SimpleButton
             {
                 AutoSize = true,
                 Height = 24,
-                Text = label,
+                Text = rawLabel.Replace("&", "&&"),
                 Margin = new Padding(0, 2, 5, 2)
             };
             if (_theme is not null)

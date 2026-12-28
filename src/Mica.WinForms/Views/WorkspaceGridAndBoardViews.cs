@@ -195,7 +195,7 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _grid.MainView = _tileView;
 
         _tileView.OptionsTiles.LayoutMode = TileViewLayoutMode.Kanban;
-        _tileView.OptionsTiles.ItemSize = new Size(255, 132);
+        _tileView.OptionsTiles.ItemSize = new Size(258, 138);
         _tileView.OptionsTiles.Padding = new Padding(12);
         _tileView.OptionsTiles.IndentBetweenGroups = 16;
         _tileView.OptionsTiles.IndentBetweenItems = 10;
@@ -204,40 +204,66 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _tileView.OptionsDragDrop.AllowDrag = true;
         _tileView.ItemDrop += OnTileItemDrop;
 
-        var colGroup = new GridColumn { FieldName = nameof(WorkspaceItemRow.TaskStatusText), Visible = true };
-        var colTitle = new GridColumn { FieldName = nameof(WorkspaceItemRow.Title), Visible = true };
-        var colPreview = new GridColumn { FieldName = nameof(WorkspaceItemRow.Preview), Visible = true };
-        var colMeta = new GridColumn { FieldName = nameof(WorkspaceItemRow.PriorityText), Visible = true };
+        var colGroup = new GridColumn { FieldName = nameof(WorkspaceItemRow.TaskStatusText), Caption = "Status", Visible = true };
+        var colTitle = new GridColumn { FieldName = nameof(WorkspaceItemRow.Title), Caption = " ", Visible = true };
+        var colPreview = new GridColumn { FieldName = nameof(WorkspaceItemRow.Preview), Caption = " ", Visible = true };
+        var colMeta = new GridColumn { FieldName = nameof(WorkspaceItemRow.PriorityText), Caption = " ", Visible = true };
         _tileView.Columns.AddRange([colGroup, colTitle, colPreview, colMeta]);
         _tileView.ColumnSet.GroupColumn = colGroup;
 
         _elTitle = new TileViewItemElement
         {
-            Column = colTitle,
-            TextAlignment = TileItemContentAlignment.TopLeft
+            TextAlignment = TileItemContentAlignment.Manual,
+            TextLocation = new Point(12, 10),
+            Width = 232,
+            Height = 36
         };
-        _elTitle.Appearance.Normal.Font = new Font("Segoe UI Semibold", 10.5f);
+        _elTitle.Appearance.Normal.Font = new Font("Segoe UI Semibold", 10f);
+        _elTitle.Appearance.Normal.TextOptions.WordWrap = WordWrap.Wrap;
+        _elTitle.Appearance.Normal.TextOptions.Trimming = Trimming.EllipsisCharacter;
         _elTitle.Appearance.Normal.Options.UseFont = true;
+        _elTitle.Appearance.Normal.Options.UseTextOptions = true;
 
         _elPreview = new TileViewItemElement
         {
-            Column = colPreview,
-            TextAlignment = TileItemContentAlignment.MiddleLeft
+            TextAlignment = TileItemContentAlignment.Manual,
+            TextLocation = new Point(12, 50),
+            Width = 232,
+            Height = 52
         };
-        _elPreview.Appearance.Normal.Font = new Font("Segoe UI", 8.75f);
+        _elPreview.Appearance.Normal.Font = new Font("Segoe UI", 8.5f);
+        _elPreview.Appearance.Normal.TextOptions.WordWrap = WordWrap.Wrap;
+        _elPreview.Appearance.Normal.TextOptions.Trimming = Trimming.EllipsisCharacter;
         _elPreview.Appearance.Normal.Options.UseFont = true;
+        _elPreview.Appearance.Normal.Options.UseTextOptions = true;
 
         _elMeta = new TileViewItemElement
         {
-            Column = colMeta,
-            TextAlignment = TileItemContentAlignment.BottomRight
+            TextAlignment = TileItemContentAlignment.Manual,
+            TextLocation = new Point(12, 108),
+            Width = 232,
+            Height = 20
         };
-        _elMeta.Appearance.Normal.Font = new Font("Segoe UI", 8f);
+        _elMeta.Appearance.Normal.Font = new Font("Segoe UI Semibold", 8.25f);
         _elMeta.Appearance.Normal.Options.UseFont = true;
 
         _tileView.TileTemplate.Add(_elTitle);
         _tileView.TileTemplate.Add(_elPreview);
         _tileView.TileTemplate.Add(_elMeta);
+
+        _tileView.ItemCustomize += (_, e) =>
+        {
+            if (_tileView.GetRow(e.RowHandle) is not WorkspaceItemRow row || e.Item.Elements.Count < 3)
+            {
+                return;
+            }
+
+            e.Item.Elements[0].Text = row.Title;
+            e.Item.Elements[1].Text = string.IsNullOrWhiteSpace(row.Preview) ? "—" : row.Preview;
+            e.Item.Elements[2].Text = row.IsTaskEnabled
+                ? (row.FileCount > 0 ? $"{row.PriorityText}  ·  {row.FileCount} file" : row.PriorityText)
+                : (row.FileCount > 0 ? $"Note  ·  {row.FileCount} file" : "Note");
+        };
 
         _tileView.FocusedRowChanged += (_, _) =>
         {
