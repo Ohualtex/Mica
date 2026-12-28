@@ -247,22 +247,38 @@ public static class MicaIcons
             new(7.5f, 5f)
         };
 
-        using var baseBrush = new SolidBrush(Color.FromArgb(225, accent));
-        g.FillPolygon(baseBrush, poly);
+        var topFacet = new PointF[]
+        {
+            new(14.5f, 2.5f),
+            new(21f, 9.5f),
+            new(11.5f, 12.5f),
+            new(7.5f, 5f)
+        };
 
-        var topFacet = new PointF[] { new(14.5f, 2.5f), new(21f, 9.5f), new(11.5f, 12.5f), new(7.5f, 5f) };
-        using var lightBrush = new SolidBrush(Color.FromArgb(145, 232, 236, 252));
-        g.FillPolygon(lightBrush, topFacet);
+        using var baseWash = new SolidBrush(Color.FromArgb(38, accent));
+        g.FillPolygon(baseWash, poly);
 
-        var shadowFacet = new PointF[] { new(11.5f, 12.5f), new(16.5f, 20.5f), new(6f, 19f), new(3f, 12f) };
-        using var darkBrush = new SolidBrush(Color.FromArgb(120, 20, 22, 44));
-        g.FillPolygon(darkBrush, shadowFacet);
+        using var topWash = new SolidBrush(Color.FromArgb(52, accent));
+        g.FillPolygon(topWash, topFacet);
 
-        using var edgePen = new Pen(Color.FromArgb(170, 235, 240, 255), 0.9f) { LineJoin = LineJoin.Round };
-        g.DrawPolygon(edgePen, poly);
-        g.DrawLine(edgePen, 7.5f, 5f, 11.5f, 12.5f);
-        g.DrawLine(edgePen, 21f, 9.5f, 11.5f, 12.5f);
-        g.DrawLine(edgePen, 11.5f, 12.5f, 16.5f, 20.5f);
+        using var outerPen = new Pen(accent, 1.75f)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round
+        };
+        using var innerPen = new Pen(Color.FromArgb(205, accent), 1.35f)
+        {
+            StartCap = LineCap.Round,
+            EndCap = LineCap.Round,
+            LineJoin = LineJoin.Round
+        };
+
+        g.DrawPolygon(outerPen, poly);
+        g.DrawLine(innerPen, 7.5f, 5f, 11.5f, 12.5f);
+        g.DrawLine(innerPen, 21f, 9.5f, 11.5f, 12.5f);
+        g.DrawLine(innerPen, 11.5f, 12.5f, 16.5f, 20.5f);
+        g.DrawLine(innerPen, 3f, 12f, 11.5f, 12.5f);
     }
 
     private static void DrawFolderOutline(Graphics g, Pen pen)
