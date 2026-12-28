@@ -111,7 +111,8 @@ public sealed class MainForm : XtraForm
     private readonly BarButtonItem _mnuMoveToRoot;
     private readonly BarButtonItem _mnuDeleteSpace;
 
-    // Center & Collapsible Right Inspector
+    // Workspace Body (isolates Dock layout from DevExpress BarManager) & Center/Right Panes
+    private readonly Panel _workspaceBody;
     private readonly Panel _viewHost;
     private readonly EditorViewControl _editorView;
     private readonly GridViewControl _gridView;
@@ -131,6 +132,8 @@ public sealed class MainForm : XtraForm
     private readonly List<Guid> _openTabIds = [];
     private readonly List<Guid> _backStack = [];
     private readonly List<Guid> _forwardStack = [];
+    private int _tabRenderVersion;
+    private bool _isLoaded;
 
     private NavScope _activeScope = NavScope.AllItems;
     private Guid? _activeSpaceId;
@@ -573,13 +576,17 @@ public sealed class MainForm : XtraForm
         _contextPanel.WorkspaceMutated += async (_, _) => await RefreshWorkspaceAsync();
         _rightInspectorHost.Controls.Add(_contextPanel);
 
-        Controls.Add(_viewHost);
-        Controls.Add(_rightDivider);
-        Controls.Add(_rightInspectorHost);
-        Controls.Add(_leftDivider);
-        Controls.Add(_leftSidebar);
-        Controls.Add(_activityDivider);
-        Controls.Add(_activityBar);
+        // Isolate workspace docking inside _workspaceBody so DevExpress BarManager dock controls never overlap _viewHost
+        _workspaceBody = new Panel { Dock = DockStyle.Fill };
+        _workspaceBody.Controls.Add(_viewHost);
+        _workspaceBody.Controls.Add(_rightDivider);
+        _workspaceBody.Controls.Add(_rightInspectorHost);
+        _workspaceBody.Controls.Add(_leftDivider);
+        _workspaceBody.Controls.Add(_leftSidebar);
+        _workspaceBody.Controls.Add(_activityDivider);
+        _workspaceBody.Controls.Add(_activityBar);
+
+        Controls.Add(_workspaceBody);
         Controls.Add(_topDivider);
         Controls.Add(_topBar);
         Controls.Add(_statusDivider);
@@ -600,6 +607,7 @@ public sealed class MainForm : XtraForm
         {
             await _context.FileLinkService.VerifyAllLinksAsync();
             await RefreshWorkspaceAsync();
+            _isLoaded = true;
         };
     }
 
@@ -824,15 +832,29 @@ public sealed class MainForm : XtraForm
     private void ToggleLeftSidebar()
     {
         var show = !_leftSidebar.Visible;
+        _workspaceBody.SuspendLayout();
         _leftSidebar.Visible = show;
         _leftDivider.Visible = show;
+        _viewHost.BringToFront();
+        _workspaceBody.ResumeLayout(true);
+        UpdateViewToggleIcons();
     }
 
     private void ToggleRightInspector()
     {
         var show = !_rightInspectorHost.Visible;
+        _workspaceBody.SuspendLayout();
         _rightInspectorHost.Visible = show;
         _rightDivider.Visible = show;
+        if (show)
+        {
+            // Keep _rightInspectorHost outermost on the right edge and _rightDivider directly to its left
+            _workspaceBody.Controls.SetChildIndex(_rightInspectorHost, _workspaceBody.Controls.Count - 1);
+            _workspaceBody.Controls.SetChildIndex(_rightDivider, _workspaceBody.Controls.Count - 2);
+        }
+
+        _viewHost.BringToFront();
+        _workspaceBody.ResumeLayout(true);
         UpdateViewToggleIcons();
         if (show)
         {
@@ -899,21 +921,22 @@ public sealed class MainForm : XtraForm
         await RefreshSpacesTreeAsync();
 
         var items = await QueryCurrentScopeItemsAsync();
-        if (_selectedItemId.HasValue && items.All(i => i.Id != _selectedItemId.Value))
+        if (!_allTabsClosed)
         {
-            _selectedItemId = items.FirstOrDefault()?.Id;
-        }
-        else if (!_selectedItemId.HasValue && !_allTabsClosed && items.Count > 0)
-        {
-            _selectedItemId = items[0].Id;
-        }
-
-        if (_selectedItemId.HasValue && !_openTabIds.Contains(_selectedItemId.Value) && _activeScope != NavScope.Trash)
-        {
-            _openTabIds.Add(_selectedItemId.Value);
-            while (_openTabIds.Count > 3)
+            if (_selectedItemId.HasValue && items.All(i => i.Id != _selectedItemId.Value))
             {
-                _openTabIds.RemoveAt(0);
+                _selectedItemId = items.FirstOrDefault()?.Id;
+            }
+            else if (!_selectedItemId.HasValue && items.Count > 0)
+            {
+                _selectedItemId = items[0].Id;
+            }
+
+            // Only seed the initial tab automatically when no tabs are open yet;
+            // never re-add a tab that the user explicitly closed.
+            if (_openTabIds.Count == 0 && _selectedItemId.HasValue && _activeScope != NavScope.Trash)
+            {
+                _openTabIds.Add(_selectedItemId.Value);
             }
         }
 
@@ -962,7 +985,13 @@ public sealed class MainForm : XtraForm
 
     private async Task RenderTabStripAsync()
     {
+        var renderVersion = ++_tabRenderVersion;
         var allItems = (await _context.Items.ListAllAsync()).ToDictionary(i => i.Id);
+        if (renderVersion != _tabRenderVersion)
+        {
+            return;
+        }
+
         _openTabIds.RemoveAll(id => !allItems.ContainsKey(id));
 
         _tabStrip.SuspendLayout();
@@ -971,22 +1000,23 @@ public sealed class MainForm : XtraForm
             _tabStrip.Controls.Clear();
             var p = _context.Theme.Current;
 
-            foreach (var tabId in _openTabIds)
+            foreach (var tabId in _openTabIds.ToList())
             {
-                if (!allItems.TryGetValue(tabId, out var item))
+                var closedTabId = tabId;
+                if (!allItems.TryGetValue(closedTabId, out var item))
                 {
                     continue;
                 }
 
-                var isActive = _selectedItemId == tabId;
+                var isActive = !_isSettingsOpen && string.IsNullOrWhiteSpace(_activeFilePath) && _selectedItemId == closedTabId;
                 var titleText = item.Title.Length > 18 ? item.Title[..16] + ".." : item.Title;
                 using var tabFont = new Font("Segoe UI", 8.5f, isActive ? FontStyle.Bold : FontStyle.Regular);
                 var measuredWidth = TextRenderer.MeasureText(titleText, tabFont, Size.Empty, TextFormatFlags.NoPadding).Width;
 
                 var pill = new Panel
                 {
-                    Size = new Size(Math.Clamp(measuredWidth + 36, 74, 158), 28),
-                    Padding = new Padding(10, 0, 6, 0),
+                    Size = new Size(Math.Clamp(measuredWidth + 42, 80, 166), 28),
+                    Padding = new Padding(10, 0, 4, 0),
                     Margin = new Padding(0, 1, 5, 0),
                     BackColor = isActive ? p.Canvas : p.Card,
                     Cursor = Cursors.Hand
@@ -1014,31 +1044,35 @@ public sealed class MainForm : XtraForm
                 lblTitle.Appearance.Options.UseFont = true;
                 lblTitle.Appearance.Options.UseForeColor = true;
                 lblTitle.Appearance.Options.UseTextOptions = true;
-                lblTitle.Click += async (_, _) => await NavigateToItemAsync(tabId, recordHistory: true);
+                lblTitle.Click += async (_, _) => await NavigateToItemAsync(closedTabId, recordHistory: true);
 
                 var lblClose = new LabelControl
                 {
                     Text = "×",
                     Dock = DockStyle.Right,
-                    Width = 18,
+                    Width = 22,
                     AutoSizeMode = LabelAutoSizeMode.None,
                     Cursor = Cursors.Hand
                 };
+                lblClose.Appearance.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
                 lblClose.Appearance.ForeColor = p.Muted;
                 lblClose.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
                 lblClose.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
+                lblClose.Appearance.Options.UseFont = true;
                 lblClose.Appearance.Options.UseForeColor = true;
                 lblClose.Appearance.Options.UseTextOptions = true;
+                lblClose.MouseEnter += (_, _) => lblClose.Appearance.ForeColor = p.Danger;
+                lblClose.MouseLeave += (_, _) => lblClose.Appearance.ForeColor = p.Muted;
                 lblClose.Click += async (_, _) =>
                 {
                     _editorView.FlushPendingSave();
-                    _openTabIds.Remove(tabId);
+                    _openTabIds.Remove(closedTabId);
                     if (_openTabIds.Count == 0)
                     {
                         _selectedItemId = null;
                         _allTabsClosed = true;
                     }
-                    else if (_selectedItemId == tabId)
+                    else if (_selectedItemId == closedTabId)
                     {
                         _selectedItemId = _openTabIds[^1];
                     }
@@ -1062,8 +1096,8 @@ public sealed class MainForm : XtraForm
 
                 var fPill = new Panel
                 {
-                    Size = new Size(Math.Clamp(mw + 38, 80, 170), 28),
-                    Padding = new Padding(10, 0, 6, 0),
+                    Size = new Size(Math.Clamp(mw + 44, 84, 176), 28),
+                    Padding = new Padding(10, 0, 4, 0),
                     Margin = new Padding(0, 1, 5, 0),
                     BackColor = isActiveFile ? p.Canvas : p.Card,
                     Cursor = Cursors.Hand
@@ -1086,12 +1120,16 @@ public sealed class MainForm : XtraForm
                 fLbl.Appearance.Options.UseTextOptions = true;
                 fLbl.Click += (_, _) => OpenFileInCenterTab(fp);
 
-                var fClose = new LabelControl { Text = "×", Dock = DockStyle.Right, Width = 18, AutoSizeMode = LabelAutoSizeMode.None, Cursor = Cursors.Hand };
+                var fClose = new LabelControl { Text = "×", Dock = DockStyle.Right, Width = 22, AutoSizeMode = LabelAutoSizeMode.None, Cursor = Cursors.Hand };
+                fClose.Appearance.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
                 fClose.Appearance.ForeColor = p.Muted;
                 fClose.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
                 fClose.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
+                fClose.Appearance.Options.UseFont = true;
                 fClose.Appearance.Options.UseForeColor = true;
                 fClose.Appearance.Options.UseTextOptions = true;
+                fClose.MouseEnter += (_, _) => fClose.Appearance.ForeColor = p.Danger;
+                fClose.MouseLeave += (_, _) => fClose.Appearance.ForeColor = p.Muted;
                 fClose.Click += async (_, _) =>
                 {
                     _openFileTabs.RemoveAll(x => string.Equals(x, fp, StringComparison.OrdinalIgnoreCase));
@@ -1123,8 +1161,8 @@ public sealed class MainForm : XtraForm
                 var settingsTitle = _context.Localization.GetString("Settings.Title");
                 var sPill = new Panel
                 {
-                    Size = new Size(128, 28),
-                    Padding = new Padding(10, 0, 6, 0),
+                    Size = new Size(132, 28),
+                    Padding = new Padding(10, 0, 4, 0),
                     Margin = new Padding(0, 1, 5, 0),
                     BackColor = p.Canvas,
                     Cursor = Cursors.Hand
@@ -1144,12 +1182,16 @@ public sealed class MainForm : XtraForm
                 sLbl.Appearance.Options.UseFont = true;
                 sLbl.Appearance.Options.UseForeColor = true;
                 sLbl.Appearance.Options.UseTextOptions = true;
-                var sClose = new LabelControl { Text = "×", Dock = DockStyle.Right, Width = 18, AutoSizeMode = LabelAutoSizeMode.None, Cursor = Cursors.Hand };
+                var sClose = new LabelControl { Text = "×", Dock = DockStyle.Right, Width = 22, AutoSizeMode = LabelAutoSizeMode.None, Cursor = Cursors.Hand };
+                sClose.Appearance.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
                 sClose.Appearance.ForeColor = p.Muted;
                 sClose.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
                 sClose.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
+                sClose.Appearance.Options.UseFont = true;
                 sClose.Appearance.Options.UseForeColor = true;
                 sClose.Appearance.Options.UseTextOptions = true;
+                sClose.MouseEnter += (_, _) => sClose.Appearance.ForeColor = p.Danger;
+                sClose.MouseLeave += (_, _) => sClose.Appearance.ForeColor = p.Muted;
                 sClose.Click += async (_, _) => await CloseInlineSettingsAsync();
                 sPill.Controls.Add(sLbl);
                 sPill.Controls.Add(sClose);
@@ -1526,10 +1568,7 @@ public sealed class MainForm : XtraForm
         {
             var link = await _context.FileLinkService.AttachPhysicalPathAsync(dialog.SelectedPath, _selectedItemId, targetSpaceId);
             await SelectItemWithHistoryAsync(link.WorkspaceItemId, recordHistory: true);
-            if (!_rightInspectorHost.Visible)
-            {
-                ToggleRightInspector();
-            }
+            SwitchLeftSidebarMode(LeftSidebarMode.Codebase);
 
             await RefreshWorkspaceAsync();
             ShowToast(_context.Localization.GetString("Code.AttachFolder"), link.DisplayName, MicaGlyph.CodeRepo);
@@ -2127,19 +2166,32 @@ public sealed class MainForm : XtraForm
         _lblStatusSave.Appearance.Options.UseForeColor = true;
     }
 
-    private void OnLanguageChanged(object? sender, EventArgs e)
+    private async void OnLanguageChanged(object? sender, EventArgs e)
     {
-        if (!IsDisposed)
+        if (IsDisposed)
         {
-            ApplyLocalization();
+            return;
+        }
+
+        ApplyLocalization();
+        if (_isLoaded)
+        {
+            await RefreshNavCountsAsync();
+            await UpdateBreadcrumbAsync();
         }
     }
 
-    private void OnThemeChanged(object? sender, EventArgs e)
+    private async void OnThemeChanged(object? sender, EventArgs e)
     {
-        if (!IsDisposed)
+        if (IsDisposed)
         {
-            ApplyTheme();
+            return;
+        }
+
+        ApplyTheme();
+        if (_isLoaded)
+        {
+            await RenderTabStripAsync();
         }
     }
 
@@ -2156,6 +2208,7 @@ public sealed class MainForm : XtraForm
         _activityBar.BackColor = railBg;
         _statusBar.BackColor = railBg;
         _leftSidebar.BackColor = p.Sidebar;
+        _workspaceBody.BackColor = p.Canvas;
         _viewHost.BackColor = p.Canvas;
         _rightInspectorHost.BackColor = p.Sidebar;
 
@@ -2205,7 +2258,6 @@ public sealed class MainForm : XtraForm
         _settingsView.ApplyTheme(theme);
         _fileViewer.ApplyTheme(theme);
         _contextPanel.ApplyTheme(theme);
-        _ = RenderTabStripAsync();
     }
 
     private void UpdateViewToggleIcons()
@@ -2278,8 +2330,6 @@ public sealed class MainForm : XtraForm
         _leftCodebasePanel.ApplyLocalization(loc);
         _leftContextPanel.ApplyLocalization(loc);
         _contextPanel.ApplyLocalization(loc);
-        _ = RefreshNavCountsAsync();
-        _ = UpdateBreadcrumbAsync();
     }
 
     private void ShowToast(string caption, string text, MicaGlyph glyph)
