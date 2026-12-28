@@ -1144,3 +1144,89 @@ public static class MicaFormat
             : local.ToString("MMM dd", EnCulture);
     }
 }
+
+/// <summary>
+/// VS Code-style far-left Activity Bar icon button with a left-edge violet active indicator bar and borderless hover state.
+/// </summary>
+public sealed class MicaActivityButton : Control
+{
+    private MicaPalette _palette = MicaPalette.CrystalCharcoalDark;
+    private MicaGlyph _glyph;
+    private bool _isActive;
+    private bool _isHovered;
+
+    public MicaActivityButton()
+    {
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.UserPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.ResizeRedraw,
+            true);
+        Cursor = Cursors.Hand;
+        Size = new Size(48, 44);
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public MicaGlyph Glyph
+    {
+        get => _glyph;
+        set { _glyph = value; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool IsActive
+    {
+        get => _isActive;
+        set { _isActive = value; Invalidate(); }
+    }
+
+    public void ApplyTheme(MicaPalette palette)
+    {
+        _palette = palette;
+        BackColor = palette.IsDark ? ColorTranslator.FromHtml("#13141B") : ColorTranslator.FromHtml("#E4E8F2");
+        Invalidate();
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        _isHovered = true;
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _isHovered = false;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var bg = _palette.IsDark ? ColorTranslator.FromHtml("#13141B") : ColorTranslator.FromHtml("#E4E8F2");
+        g.Clear(bg);
+
+        if (_isActive)
+        {
+            using var barBrush = new SolidBrush(_palette.Accent);
+            g.FillRectangle(barBrush, 0, 8, 2.5f, Height - 16);
+        }
+        else if (_isHovered)
+        {
+            using var hoverBrush = new SolidBrush(Color.FromArgb(_palette.IsDark ? 24 : 20, _palette.Text));
+            using var hoverPath = RoundedDrawHelper.CreatePath(new RectangleF(6, 5, Width - 12, Height - 10), 7f);
+            g.FillPath(hoverBrush, hoverPath);
+        }
+
+        var iconColor = _isActive
+            ? _palette.Accent
+            : (_isHovered ? _palette.Text : _palette.Muted);
+
+        const int iconSz = 20;
+        using var bmp = MicaIcons.Render(_glyph, iconColor, iconSz, _palette.Accent);
+        g.DrawImage(bmp, (Width - iconSz) / 2, (Height - iconSz) / 2, iconSz, iconSz);
+    }
+}
