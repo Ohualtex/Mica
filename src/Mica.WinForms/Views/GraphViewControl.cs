@@ -58,6 +58,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
 
     private readonly Panel _topBar;
     private readonly Panel _topDivider;
+    private readonly MicaSegmentHost _floatingToolbar;
     private readonly MicaIconButton _btnScopeToggle;
     private readonly MicaIconButton _btnFilesToggle;
     private readonly MicaIconButton _btnRelayout;
@@ -92,13 +93,14 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
     {
         Dock = DockStyle.Fill;
 
-        _topBar = new Panel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(16, 6, 16, 6) };
+        _topBar = new Panel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(16, 6, 16, 6) };
         _topDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
 
-        var leftControls = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
-        _btnScopeToggle = new MicaIconButton { Size = new Size(118, 28), BadgeText = "All Workspace", Margin = new Padding(0, 0, 6, 0) };
-        _btnFilesToggle = new MicaIconButton { Size = new Size(106, 28), BadgeText = "Files: On", IsActive = true, Margin = new Padding(0, 0, 6, 0) };
-        _btnRelayout = new MicaIconButton { Size = new Size(92, 28), BadgeText = "Relayout", Margin = new Padding(0, 0, 10, 0) };
+        var leftBar = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
+        _floatingToolbar = new MicaSegmentHost { Padding = new Padding(4, 3, 4, 3), CornerRadius = 8, Margin = new Padding(0, 0, 12, 0) };
+        _btnScopeToggle = new MicaIconButton { Size = new Size(116, 26), BadgeText = "All Workspace", Margin = new Padding(0, 0, 4, 0) };
+        _btnFilesToggle = new MicaIconButton { Size = new Size(98, 26), BadgeText = "Files: On", IsActive = true, Margin = new Padding(0, 0, 4, 0) };
+        _btnRelayout = new MicaIconButton { Size = new Size(84, 26), BadgeText = "Relayout", Margin = new Padding(0, 0, 6, 0) };
 
         _btnScopeToggle.Click += (_, _) =>
         {
@@ -120,17 +122,20 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             RebuildGraph(relayout: true);
         };
 
-        _txtFilter = new TextEdit { Width = 170, Margin = new Padding(0, 1, 10, 0), Font = new Font("Segoe UI", 8.75f) };
+        _txtFilter = new TextEdit { Font = new Font("Segoe UI", 8.75f) };
+        var filterBox = new MicaRoundedBox(_txtFilter, 6, new Padding(8, 3, 6, 2)) { Size = new Size(165, 26), Margin = new Padding(0) };
 
-        _lblStats = new LabelControl { Padding = new Padding(4, 6, 0, 0) };
+        _floatingToolbar.Controls.AddRange([_btnScopeToggle, _btnFilesToggle, _btnRelayout, filterBox]);
+
+        _lblStats = new LabelControl { Padding = new Padding(2, 9, 0, 0) };
         _lblStats.Appearance.Font = new Font("Segoe UI Semibold", 8.75f);
 
-        leftControls.Controls.AddRange([_btnScopeToggle, _btnFilesToggle, _btnRelayout, _txtFilter, _lblStats]);
+        leftBar.Controls.AddRange([_floatingToolbar, _lblStats]);
 
-        _lblHint = new LabelControl { Dock = DockStyle.Right, Padding = new Padding(0, 6, 0, 0) };
+        _lblHint = new LabelControl { Dock = DockStyle.Right, Padding = new Padding(0, 9, 0, 0) };
         _lblHint.Appearance.Font = new Font("Segoe UI", 8.5f);
 
-        _topBar.Controls.Add(leftControls);
+        _topBar.Controls.Add(leftBar);
         _topBar.Controls.Add(_lblHint);
 
         _canvas = new GraphCanvas { Dock = DockStyle.Fill, Cursor = Cursors.Hand };
@@ -195,6 +200,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         _btnScopeToggle.ApplyTheme(p);
         _btnFilesToggle.ApplyTheme(p);
         _btnRelayout.ApplyTheme(p);
+        _floatingToolbar.ApplyTheme(p);
         theme.StyleTextEdit(_txtFilter, p.Card, framed: true);
         _canvas.Invalidate();
     }

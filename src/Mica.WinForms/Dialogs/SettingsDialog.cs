@@ -133,9 +133,11 @@ public sealed class SettingsDialog : MicaDialogForm
 
         appTable.Controls.Add(appHeader, 0, 0);
         appTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.Language"), pal.Muted), 0, 1);
-        appTable.Controls.Add(_cmbLanguage, 0, 2);
+        appTable.Controls.Add(new MicaRoundedBox(_cmbLanguage, 6, new Padding(8, 4, 6, 3)) { Dock = DockStyle.Fill, Height = 30 }, 0, 2);
         appTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.Theme"), pal.Muted, topPad: 12), 0, 3);
-        appTable.Controls.Add(_cmbTheme, 0, 4);
+        appTable.Controls.Add(new MicaRoundedBox(_cmbTheme, 6, new Padding(8, 4, 6, 3)) { Dock = DockStyle.Fill, Height = 30 }, 0, 4);
+        context.Theme.StyleComboBox(_cmbLanguage);
+        context.Theme.StyleComboBox(_cmbTheme);
         _pnlAppearance.Controls.Add(appTable);
 
         // --- AI Assistant Page ---
@@ -195,18 +197,22 @@ public sealed class SettingsDialog : MicaDialogForm
         var keyRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, BackColor = pal.Canvas };
         keyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         keyRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        keyRow.Controls.Add(_txtApiKey, 0, 0);
+        keyRow.Controls.Add(new MicaRoundedBox(_txtApiKey, 6, new Padding(8, 4, 6, 3)) { Dock = DockStyle.Fill, Height = 30 }, 0, 0);
         keyRow.Controls.Add(_btnClearKey, 1, 0);
 
         aiTable.Controls.Add(aiHeader, 0, 0);
         aiTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.AiProvider"), pal.Muted), 0, 1);
-        aiTable.Controls.Add(_cmbProvider, 0, 2);
+        aiTable.Controls.Add(new MicaRoundedBox(_cmbProvider, 6, new Padding(8, 4, 6, 3)) { Dock = DockStyle.Fill, Height = 30 }, 0, 2);
         aiTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.AiModel"), pal.Muted, topPad: 10), 0, 3);
-        aiTable.Controls.Add(_txtModel, 0, 4);
+        aiTable.Controls.Add(new MicaRoundedBox(_txtModel, 6, new Padding(8, 4, 6, 3)) { Dock = DockStyle.Fill, Height = 30 }, 0, 4);
         aiTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.AiEndpoint"), pal.Muted, topPad: 10), 0, 5);
-        aiTable.Controls.Add(_txtEndpoint, 0, 6);
+        aiTable.Controls.Add(new MicaRoundedBox(_txtEndpoint, 6, new Padding(8, 4, 6, 3)) { Dock = DockStyle.Fill, Height = 30 }, 0, 6);
         aiTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.ApiKey"), pal.Muted, topPad: 10), 0, 7);
         aiTable.Controls.Add(keyRow, 0, 8);
+        context.Theme.StyleComboBox(_cmbProvider);
+        context.Theme.StyleTextEdit(_txtModel);
+        context.Theme.StyleTextEdit(_txtEndpoint);
+        context.Theme.StyleTextEdit(_txtApiKey);
         _pnlAi.Controls.Add(aiTable);
 
         contentHost.Controls.Add(_pnlAppearance);

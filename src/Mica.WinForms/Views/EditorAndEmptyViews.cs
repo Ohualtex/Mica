@@ -178,14 +178,15 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
     private readonly Panel _editorSubBar;
     private readonly Panel _editorSubDivider;
+    private readonly MicaSegmentHost _modeSegmentHost;
     private readonly SimpleButton _btnFocusMode;
     private readonly SimpleButton _btnModeEdit;
     private readonly SimpleButton _btnModeSplit;
     private readonly SimpleButton _btnModePreview;
-    private readonly SimpleButton _btnFmtBold;
-    private readonly SimpleButton _btnFmtCode;
-    private readonly SimpleButton _btnFmtTask;
-    private readonly SimpleButton _btnFmtWiki;
+    private readonly MicaButton _btnFmtBold;
+    private readonly MicaButton _btnFmtCode;
+    private readonly MicaButton _btnFmtTask;
+    private readonly MicaButton _btnFmtWiki;
     private readonly LabelControl _lblWordStats;
     private readonly LabelControl _lblSaveStatus;
 
@@ -240,7 +241,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         };
 
         // --- Left Card-Row Strip ---
-        _itemStripHost = new Panel { Dock = DockStyle.Left, Width = 224, Padding = new Padding(8) };
+        _itemStripHost = new Panel { Dock = DockStyle.Left, Width = 244, Padding = new Padding(8) };
         _stripDivider = new Panel { Dock = DockStyle.Left, Width = 1 };
 
         _itemContextMenu = new ContextMenuStrip();
@@ -273,7 +274,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _itemList = new ListBoxControl
         {
             Dock = DockStyle.Fill,
-            ItemHeight = 80,
+            ItemHeight = 94,
             BorderStyle = BorderStyles.NoBorder,
             ContextMenuStrip = _itemContextMenu
         };
@@ -326,20 +327,21 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _writingHost = new Panel { Dock = DockStyle.Fill };
 
         // Sub-bar: Focus + Edit/Split/Preview + Auto-save indicator
-        _editorSubBar = new Panel { Dock = DockStyle.Top, Height = 36, Padding = new Padding(10, 4, 10, 4) };
+        _editorSubBar = new Panel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(10, 4, 10, 4) };
         _editorSubDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
 
         var subLeft = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
-        _btnFocusMode = new SimpleButton { Size = new Size(56, 26), Margin = new Padding(0, 1, 4, 0) };
-        _btnModeEdit = new SimpleButton { Size = new Size(46, 26), Margin = new Padding(0, 1, 2, 0) };
-        _btnModeSplit = new SimpleButton { Size = new Size(62, 26), Margin = new Padding(0, 1, 2, 0) };
-        _btnModePreview = new SimpleButton { Size = new Size(66, 26), Margin = new Padding(0, 1, 6, 0) };
+        _modeSegmentHost = new MicaSegmentHost { Padding = new Padding(3), CornerRadius = 7, Margin = new Padding(0, 0, 8, 0) };
+        _btnFocusMode = new SimpleButton { Size = new Size(56, 24), Margin = new Padding(0, 0, 2, 0) };
+        _btnModeEdit = new SimpleButton { Size = new Size(46, 24), Margin = new Padding(0, 0, 2, 0) };
+        _btnModeSplit = new SimpleButton { Size = new Size(62, 24), Margin = new Padding(0, 0, 2, 0) };
+        _btnModePreview = new SimpleButton { Size = new Size(64, 24), Margin = new Padding(0) };
+        _modeSegmentHost.Controls.AddRange([_btnFocusMode, _btnModeEdit, _btnModeSplit, _btnModePreview]);
 
-        _btnFmtBold = new SimpleButton { Size = new Size(26, 26), Text = "B", Margin = new Padding(0, 1, 2, 0) };
-        _btnFmtBold.Appearance.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
-        _btnFmtCode = new SimpleButton { Size = new Size(32, 26), Text = "</>", Margin = new Padding(0, 1, 2, 0) };
-        _btnFmtTask = new SimpleButton { Size = new Size(32, 26), Text = "[ ]", Margin = new Padding(0, 1, 2, 0) };
-        _btnFmtWiki = new SimpleButton { Size = new Size(34, 26), Text = "[[]]", Margin = new Padding(0, 1, 0, 0) };
+        _btnFmtBold = new MicaButton { Size = new Size(28, 26), Text = "B", Kind = MicaButtonKind.Secondary, CornerRadius = 6, Margin = new Padding(0, 2, 3, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+        _btnFmtCode = new MicaButton { Size = new Size(34, 26), Text = "</>", Kind = MicaButtonKind.Secondary, CornerRadius = 6, Margin = new Padding(0, 2, 3, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
+        _btnFmtTask = new MicaButton { Size = new Size(32, 26), Text = "[ ]", Kind = MicaButtonKind.Secondary, CornerRadius = 6, Margin = new Padding(0, 2, 3, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
+        _btnFmtWiki = new MicaButton { Size = new Size(34, 26), Text = "[[]]", Kind = MicaButtonKind.Secondary, CornerRadius = 6, Margin = new Padding(0, 2, 0, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
 
         _btnFocusMode.Click += (_, _) => ToggleFocusMode();
         _btnModeEdit.Click += (_, _) => SetDisplayMode(MarkdownDisplayMode.Edit);
@@ -352,11 +354,10 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
         subLeft.Controls.AddRange(new Control[]
         {
-            _btnFocusMode, _btnModeEdit, _btnModeSplit, _btnModePreview,
-            _btnFmtBold, _btnFmtCode, _btnFmtTask, _btnFmtWiki
+            _modeSegmentHost, _btnFmtBold, _btnFmtCode, _btnFmtTask, _btnFmtWiki
         });
 
-        var subRight = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, Padding = new Padding(0, 5, 0, 0) };
+        var subRight = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, Padding = new Padding(0, 6, 0, 0) };
         _lblWordStats = new LabelControl { Margin = new Padding(0, 0, 14, 0) };
         _lblWordStats.Appearance.Font = new Font("Segoe UI", 8.5f);
         _lblSaveStatus = new LabelControl { Margin = new Padding(0) };
@@ -364,7 +365,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         subRight.Controls.AddRange([_lblWordStats, _lblSaveStatus]);
         _editorSubBar.Controls.Add(subLeft);
         _editorSubBar.Controls.Add(subRight);
-        _editorSubBar.SizeChanged += (_, _) => _lblWordStats.Visible = _editorSubBar.Width >= 560;
+        _editorSubBar.SizeChanged += (_, _) => _lblWordStats.Visible = _editorSubBar.Width >= 590;
 
         var bodyContainer = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 12) };
 
@@ -447,9 +448,14 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             }
         };
 
+        var statusBox = new MicaRoundedBox(_cmbStatus, 6, new Padding(6, 2, 4, 2)) { Size = new Size(98, 26), Margin = new Padding(0, 1, 6, 2) };
+        var priorityBox = new MicaRoundedBox(_cmbPriority, 6, new Padding(6, 2, 4, 2)) { Size = new Size(86, 26), Margin = new Padding(0, 1, 6, 2) };
+        var dueBox = new MicaRoundedBox(_dtDueDate, 6, new Padding(6, 2, 4, 2)) { Size = new Size(110, 26), Margin = new Padding(0, 1, 8, 2) };
+        var tagInputBox = new MicaRoundedBox(_txtNewTag, 6, new Padding(7, 3, 6, 2)) { Size = new Size(84, 26), Margin = new Padding(0, 1, 0, 2) };
+
         metaFlow.Controls.AddRange(new Control[]
         {
-            _tglTask, _cmbStatus, _cmbPriority, _dtDueDate, _tagChipsPanel, _txtNewTag
+            _tglTask, statusBox, priorityBox, dueBox, _tagChipsPanel, tagInputBox
         });
 
         _wikiLinksPanel = new FlowLayoutPanel
@@ -697,10 +703,11 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _lblSaveStatus.Appearance.ForeColor = _isDirty ? p.Warning : p.Success;
         _lblSaveStatus.Appearance.Options.UseForeColor = true;
 
-        theme.StyleFlatButton(_btnFmtBold, subtle: true);
-        theme.StyleFlatButton(_btnFmtCode, subtle: true);
-        theme.StyleFlatButton(_btnFmtTask, subtle: true);
-        theme.StyleFlatButton(_btnFmtWiki, subtle: true);
+        _btnFmtBold.ApplyTheme(p);
+        _btnFmtCode.ApplyTheme(p);
+        _btnFmtTask.ApplyTheme(p);
+        _btnFmtWiki.ApplyTheme(p);
+        _modeSegmentHost.ApplyTheme(p);
 
         _btnSave.ApplyTheme(p);
         _btnExportMd.ApplyTheme(p);
@@ -1002,8 +1009,10 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         var cardRect = new RectangleF(e.Bounds.X + 4f, e.Bounds.Y + 3f, Math.Max(20, e.Bounds.Width - 8f), Math.Max(20, e.Bounds.Height - 6f));
         using (var cardPath = RoundedDrawHelper.CreatePath(cardRect, 8f))
         {
-            using var cardBrush = new SolidBrush(selected ? p.Card : Color.Transparent);
-            using var cardPen = new Pen(selected ? Color.FromArgb(145, p.Accent) : Color.FromArgb(75, p.Border), 1f);
+            var cardFill = selected ? p.CardHover : Color.FromArgb(p.IsDark ? 145 : 225, p.Card);
+            var cardBorder = selected ? Color.FromArgb(165, p.Accent) : Color.FromArgb(110, p.Border);
+            using var cardBrush = new SolidBrush(cardFill);
+            using var cardPen = new Pen(cardBorder, selected ? 1.3f : 1f);
             e.Graphics.FillPath(cardBrush, cardPath);
             e.Graphics.DrawPath(cardPen, cardPath);
         }
@@ -1011,7 +1020,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         if (selected)
         {
             using var accentBar = new SolidBrush(p.Accent);
-            e.Graphics.FillRectangle(accentBar, cardRect.X + 1, cardRect.Y + 10, 3, cardRect.Height - 20);
+            e.Graphics.FillRectangle(accentBar, cardRect.X + 1, cardRect.Y + 11, 3, cardRect.Height - 22);
         }
 
         var left = e.Bounds.X + 14;
@@ -1025,7 +1034,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             e.Graphics,
             row.Title,
             titleFont,
-            new Rectangle(left, e.Bounds.Y + 8, width, 22),
+            new Rectangle(left, e.Bounds.Y + 8, width, 21),
             p.Text,
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
@@ -1034,12 +1043,12 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             e.Graphics,
             preview,
             prevFont,
-            new Rectangle(left, e.Bounds.Y + 30, width, 20),
+            new Rectangle(left, e.Bounds.Y + 29, width, 34),
             p.Muted,
-            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
         var badgeX = left;
-        var badgeY = e.Bounds.Y + 53;
+        var badgeY = e.Bounds.Y + 67;
 
         if (row.IsTaskEnabled)
         {
@@ -1055,6 +1064,16 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         {
             badgeX += DrawInlineBadge(e.Graphics, badgeFont, $"{row.FileCount} file", badgeX, badgeY, p.Success, p.Canvas);
         }
+
+        var dateText = row.UpdatedAtUtc.ToLocalTime().ToString("MMM dd");
+        var dateRect = new Rectangle(e.Bounds.Right - 64, badgeY, 50, 17);
+        TextRenderer.DrawText(
+            e.Graphics,
+            dateText,
+            badgeFont,
+            dateRect,
+            p.Muted,
+            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
         e.Handled = true;
     }

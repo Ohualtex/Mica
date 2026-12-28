@@ -44,9 +44,10 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
         _topDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
 
         var leftBar = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
-        _txtSearch = new TextEdit { Width = 280, Margin = new Padding(0, 1, 8, 0), Font = new Font("Segoe UI", 9f) };
-        _btnClearSearch = new MicaButton { Size = new Size(64, 26), Text = "Clear", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 1, 0, 0), Visible = false };
-        leftBar.Controls.AddRange([_txtSearch, _btnClearSearch]);
+        _txtSearch = new TextEdit { Font = new Font("Segoe UI", 9f) };
+        var searchBox = new MicaRoundedBox(_txtSearch, 6, new Padding(9, 4, 9, 3)) { Size = new Size(290, 28), Margin = new Padding(0, 1, 8, 0) };
+        _btnClearSearch = new MicaButton { Size = new Size(64, 26), Text = "Clear", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 2, 0, 0), Visible = false };
+        leftBar.Controls.AddRange([searchBox, _btnClearSearch]);
 
         _lblRowCount = new LabelControl { Dock = DockStyle.Right, Padding = new Padding(0, 6, 0, 0) };
         _lblRowCount.Appearance.Font = new Font("Segoe UI Semibold", 8.75f);
@@ -286,6 +287,7 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
 {
     private readonly Panel _topBar;
     private readonly Panel _topDivider;
+    private readonly MicaSegmentHost _filterSegment;
     private readonly MicaIconButton _btnAllItems;
     private readonly MicaIconButton _btnTasksOnly;
     private readonly Panel _statsPanel;
@@ -296,6 +298,7 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
     private readonly TileViewItemElement _elStripe;
     private readonly TileViewItemElement _elTitle;
     private readonly TileViewItemElement _elPreview;
+    private readonly TileViewItemElement _elPriorityBadge;
     private readonly TileViewItemElement _elMeta;
     private List<WorkspaceItemRow> _allRows = [];
     private MicaThemeManager? _theme;
@@ -307,18 +310,20 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
     {
         Dock = DockStyle.Fill;
 
-        _topBar = new Panel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(16, 6, 16, 6) };
+        _topBar = new Panel { Dock = DockStyle.Top, Height = 46, Padding = new Padding(16, 6, 16, 6) };
         _topDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
 
         var leftBar = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
-        _btnAllItems = new MicaIconButton { Size = new Size(88, 28), BadgeText = "All Items", IsActive = true, Margin = new Padding(0, 0, 4, 0) };
-        _btnTasksOnly = new MicaIconButton { Size = new Size(96, 28), BadgeText = "Tasks Only", IsActive = false, Margin = new Padding(0, 0, 14, 0) };
+        _filterSegment = new MicaSegmentHost { Padding = new Padding(3), CornerRadius = 7, Margin = new Padding(0, 0, 14, 0) };
+        _btnAllItems = new MicaIconButton { Size = new Size(84, 24), BadgeText = "All Items", IsActive = true, Margin = new Padding(0, 0, 2, 0) };
+        _btnTasksOnly = new MicaIconButton { Size = new Size(92, 24), BadgeText = "Tasks Only", IsActive = false, Margin = new Padding(0) };
         _btnAllItems.Click += (_, _) => SetTasksFilter(false);
         _btnTasksOnly.Click += (_, _) => SetTasksFilter(true);
+        _filterSegment.Controls.AddRange([_btnAllItems, _btnTasksOnly]);
 
-        _statsPanel = new Panel { Size = new Size(290, 28), Margin = new Padding(0) };
+        _statsPanel = new Panel { Size = new Size(290, 30), Margin = new Padding(0, 2, 0, 0) };
         _statsPanel.Paint += OnPaintStatsDots;
-        leftBar.Controls.AddRange([_btnAllItems, _btnTasksOnly, _statsPanel]);
+        leftBar.Controls.AddRange([_filterSegment, _statsPanel]);
 
         _lblHint = new LabelControl { Dock = DockStyle.Right, Padding = new Padding(0, 6, 0, 0), Text = "Drag cards between columns to change status" };
         _lblHint.Appearance.Font = new Font("Segoe UI", 8.5f);
@@ -386,24 +391,42 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _elPreview.Appearance.Normal.Options.UseFont = true;
         _elPreview.Appearance.Normal.Options.UseTextOptions = true;
 
+        _elPriorityBadge = new TileViewItemElement
+        {
+            TextAlignment = TileItemContentAlignment.Manual,
+            TextLocation = new Point(15, 115),
+            Width = 68,
+            Height = 20
+        };
+        _elPriorityBadge.Appearance.Normal.Font = new Font("Segoe UI Semibold", 8f);
+        _elPriorityBadge.Appearance.Normal.TextOptions.HAlignment = HorzAlignment.Center;
+        _elPriorityBadge.Appearance.Normal.TextOptions.VAlignment = VertAlignment.Center;
+        _elPriorityBadge.Appearance.Normal.Options.UseFont = true;
+        _elPriorityBadge.Appearance.Normal.Options.UseBackColor = true;
+        _elPriorityBadge.Appearance.Normal.Options.UseForeColor = true;
+        _elPriorityBadge.Appearance.Normal.Options.UseTextOptions = true;
+
         _elMeta = new TileViewItemElement
         {
             TextAlignment = TileItemContentAlignment.Manual,
-            TextLocation = new Point(15, 114),
-            Width = 208,
-            Height = 22
+            TextLocation = new Point(92, 115),
+            Width = 132,
+            Height = 20
         };
-        _elMeta.Appearance.Normal.Font = new Font("Segoe UI Semibold", 8.25f);
+        _elMeta.Appearance.Normal.Font = new Font("Segoe UI", 8f);
+        _elMeta.Appearance.Normal.TextOptions.VAlignment = VertAlignment.Center;
         _elMeta.Appearance.Normal.Options.UseFont = true;
+        _elMeta.Appearance.Normal.Options.UseTextOptions = true;
 
         _tileView.TileTemplate.Add(_elStripe);
         _tileView.TileTemplate.Add(_elTitle);
         _tileView.TileTemplate.Add(_elPreview);
+        _tileView.TileTemplate.Add(_elPriorityBadge);
         _tileView.TileTemplate.Add(_elMeta);
 
         _tileView.ItemCustomize += (_, e) =>
         {
-            if (_tileView.GetRow(e.RowHandle) is not WorkspaceItemRow row || e.Item.Elements.Count < 4)
+            if (_tileView.GetRow(e.RowHandle) is not WorkspaceItemRow row || e.Item.Elements.Count < 5)
             {
                 return;
             }
@@ -415,12 +438,16 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
                     ? p.Warning
                     : row.PriorityText == nameof(WorkTaskPriority.Medium) ? p.Accent : p.Success;
 
+            var badgeFg = !row.IsTaskEnabled ? p.Muted : stripeColor;
             e.Item.Elements[0].Appearance.Normal.BackColor = stripeColor;
             e.Item.Elements[1].Text = row.Title;
             e.Item.Elements[2].Text = string.IsNullOrWhiteSpace(row.Preview) ? "—" : row.Preview;
-            e.Item.Elements[3].Text = row.IsTaskEnabled
-                ? (row.FileCount > 0 ? $"{row.PriorityText}  ·  {row.FileCount} file" : row.PriorityText)
-                : (row.FileCount > 0 ? $"Note  ·  {row.FileCount} file" : "Note");
+            e.Item.Elements[3].Text = row.IsTaskEnabled ? row.PriorityText : "Note";
+            e.Item.Elements[3].Appearance.Normal.ForeColor = badgeFg;
+            e.Item.Elements[3].Appearance.Normal.BackColor = Color.FromArgb(36, badgeFg);
+            e.Item.Elements[4].Text = row.FileCount > 0
+                ? $"{row.FileCount} file · {row.UpdatedAtUtc.ToLocalTime():MMM dd}"
+                : row.UpdatedAtUtc.ToLocalTime().ToString("MMM dd");
         };
 
         _tileView.FocusedRowChanged += (_, _) =>
@@ -479,6 +506,7 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _lblHint.Appearance.Options.UseForeColor = true;
         _btnAllItems.ApplyTheme(p);
         _btnTasksOnly.ApplyTheme(p);
+        _filterSegment.ApplyTheme(p);
         _statsPanel.Invalidate();
 
         theme.StyleTileView(_tileView);
@@ -488,7 +516,7 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _elTitle.Appearance.Normal.Options.UseForeColor = true;
         _elPreview.Appearance.Normal.ForeColor = p.Muted;
         _elPreview.Appearance.Normal.Options.UseForeColor = true;
-        _elMeta.Appearance.Normal.ForeColor = p.Accent;
+        _elMeta.Appearance.Normal.ForeColor = p.Muted;
         _elMeta.Appearance.Normal.Options.UseForeColor = true;
     }
 

@@ -243,7 +243,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
             ScrollBars = RichTextBoxScrollBars.Both
         };
 
-        codeLayout.Controls.Add(_cmbRepoFolders, 0, 0);
+        codeLayout.Controls.Add(new MicaRoundedBox(_cmbRepoFolders, 6, new Padding(8, 3, 6, 3)) { Dock = DockStyle.Fill, Height = 28 }, 0, 0);
         codeLayout.Controls.Add(WrapRow(_btnAttachCodeFolder, _btnOpenVsCode, _btnCreateLinkedTask, _btnInsertRef), 0, 1);
         codeLayout.Controls.Add(_lblCodeHint, 0, 2);
         codeLayout.Controls.Add(_lstCodeTree, 0, 3);
@@ -282,7 +282,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         var askRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 4, 0, 6) };
         askRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         askRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        askRow.Controls.Add(_txtAskPrompt, 0, 0);
+        askRow.Controls.Add(new MicaRoundedBox(_txtAskPrompt, 6, new Padding(8, 3, 6, 3)) { Dock = DockStyle.Fill, Height = 28 }, 0, 0);
         askRow.Controls.Add(_btnAskWorkspace, 1, 0);
 
         _memoAiOutput = new MemoEdit { Dock = DockStyle.Fill };
