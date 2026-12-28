@@ -61,6 +61,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
     private readonly MicaIconButton _btnScopeToggle;
     private readonly MicaIconButton _btnFilesToggle;
     private readonly MicaIconButton _btnRelayout;
+    private readonly TextEdit _txtFilter;
     private readonly LabelControl _lblStats;
     private readonly LabelControl _lblHint;
     private readonly GraphCanvas _canvas;
@@ -119,10 +120,12 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             RebuildGraph(relayout: true);
         };
 
+        _txtFilter = new TextEdit { Width = 170, Margin = new Padding(0, 1, 10, 0), Font = new Font("Segoe UI", 8.75f) };
+
         _lblStats = new LabelControl { Padding = new Padding(4, 6, 0, 0) };
         _lblStats.Appearance.Font = new Font("Segoe UI Semibold", 8.75f);
 
-        leftControls.Controls.AddRange([_btnScopeToggle, _btnFilesToggle, _btnRelayout, _lblStats]);
+        leftControls.Controls.AddRange([_btnScopeToggle, _btnFilesToggle, _btnRelayout, _txtFilter, _lblStats]);
 
         _lblHint = new LabelControl { Dock = DockStyle.Right, Padding = new Padding(0, 6, 0, 0) };
         _lblHint.Appearance.Font = new Font("Segoe UI", 8.5f);
@@ -131,6 +134,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         _topBar.Controls.Add(_lblHint);
 
         _canvas = new GraphCanvas { Dock = DockStyle.Fill, Cursor = Cursors.Hand };
+        _txtFilter.TextChanged += (_, _) => _canvas.Invalidate();
         _canvas.Paint += OnCanvasPaint;
         _canvas.MouseDown += OnCanvasMouseDown;
         _canvas.MouseMove += OnCanvasMouseMove;
@@ -191,6 +195,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         _btnScopeToggle.ApplyTheme(p);
         _btnFilesToggle.ApplyTheme(p);
         _btnRelayout.ApplyTheme(p);
+        theme.StyleTextEdit(_txtFilter, p.Card, framed: true);
         _canvas.Invalidate();
     }
 
@@ -211,6 +216,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             ? (tr ? "Dosyalar: Açık" : "Files: On")
             : (tr ? "Dosyalar: Gizli" : "Files: Off");
         _btnRelayout.BadgeText = tr ? "Yeniden Diz" : "Relayout";
+        _txtFilter.Properties.NullValuePrompt = _loc?.GetString("Graph.FilterPlaceholder") ?? "Filter nodes...";
         _lblHint.Text = tr
             ? "Sürükle: Taşı/Kaydır  •  Tekerlek: Yakınlaştır  •  Çift tık: Aç"
             : "Drag: Move/Pan  •  Wheel: Zoom  •  Double-click: Open";
@@ -514,6 +520,21 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             return;
         }
 
+        var query = _txtFilter.Text.Trim();
+        var hasFilter = !string.IsNullOrWhiteSpace(query);
+        var filterMatches = new HashSet<GraphNode>();
+        if (hasFilter)
+        {
+            foreach (var n in _nodes)
+            {
+                if (n.Label.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                    n.Subtitle.Contains(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    filterMatches.Add(n);
+                }
+            }
+        }
+
         var activeNode = _hoveredNode ?? _nodes.FirstOrDefault(n => n.Kind is GraphNodeKind.Note or GraphNodeKind.Task && n.EntityId == _selectedItemId);
         var neighborSet = new HashSet<GraphNode>();
         if (activeNode is not null)
@@ -530,10 +551,18 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         using var edgeLabelFont = new Font("Segoe UI", 7.75f);
         foreach (var edge in _edges)
         {
-            var isHighlighted = activeNode is not null && (edge.From == activeNode || edge.To == activeNode);
-            var alpha = activeNode is null ? 130 : (isHighlighted ? 235 : 42);
+            var matchesFilterEdge = !hasFilter || (filterMatches.Contains(edge.From) || filterMatches.Contains(edge.To));
+            var isHighlighted = hasFilter
+                ? (filterMatches.Contains(edge.From) && filterMatches.Contains(edge.To)) ||
+                  (_hoveredNode is not null && (edge.From == _hoveredNode || edge.To == _hoveredNode))
+                : activeNode is not null && (edge.From == activeNode || edge.To == activeNode);
+
+            var alpha = hasFilter
+                ? (isHighlighted ? 235 : (matchesFilterEdge ? 115 : 28))
+                : (activeNode is null ? 130 : (isHighlighted ? 235 : 42));
             var baseCol = edge.IsAccent ? p.Accent : p.Muted;
-            using var pen = new Pen(Color.FromArgb(alpha, baseCol), isHighlighted ? 1.8f : 1.1f);
+            var edgeColor = Color.FromArgb(alpha, baseCol);
+            using var pen = new Pen(edgeColor, isHighlighted ? 1.8f : 1.1f);
             if (edge.IsDashed)
             {
                 pen.DashStyle = DashStyle.Dash;
@@ -541,9 +570,35 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
 
             var p1 = WorldToScreen(edge.From.X, edge.From.Y);
             var p2 = WorldToScreen(edge.To.X, edge.To.Y);
-            g.DrawLine(pen, p1, p2);
 
-            if (!string.IsNullOrWhiteSpace(edge.Label) && (isHighlighted || activeNode is null))
+            if (edge.IsAccent)
+            {
+                var dx = p2.X - p1.X;
+                var dy = p2.Y - p1.Y;
+                var dist = MathF.Sqrt(dx * dx + dy * dy);
+                if (dist > 4f)
+                {
+                    var ux = dx / dist;
+                    var uy = dy / dist;
+                    var targetRadius = edge.To.Radius * MathF.Sqrt(_zoom) + 2f;
+                    var tip = new PointF(p2.X - ux * targetRadius, p2.Y - uy * targetRadius);
+                    var arrowLen = isHighlighted ? 9.5f : 7.5f;
+                    var wing = isHighlighted ? 3.8f : 3.1f;
+                    var arrowBase = new PointF(tip.X - ux * arrowLen, tip.Y - uy * arrowLen);
+                    var leftWing = new PointF(arrowBase.X - uy * wing, arrowBase.Y + ux * wing);
+                    var rightWing = new PointF(arrowBase.X + uy * wing, arrowBase.Y - ux * wing);
+
+                    g.DrawLine(pen, p1, arrowBase);
+                    using var arrowBrush = new SolidBrush(edgeColor);
+                    g.FillPolygon(arrowBrush, [tip, leftWing, rightWing]);
+                }
+            }
+            else
+            {
+                g.DrawLine(pen, p1, p2);
+            }
+
+            if (!string.IsNullOrWhiteSpace(edge.Label) && (isHighlighted || (!hasFilter && activeNode is null)))
             {
                 var mx = (p1.X + p2.X) * 0.5f;
                 var my = (p1.Y + p2.Y) * 0.5f;
@@ -563,7 +618,9 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         {
             var pt = WorldToScreen(node.X, node.Y);
             var r = node.Radius * MathF.Sqrt(_zoom);
-            var dimmed = activeNode is not null && !neighborSet.Contains(node);
+            var dimmed = hasFilter
+                ? !filterMatches.Contains(node)
+                : activeNode is not null && !neighborSet.Contains(node);
 
             var baseColor = node.Kind switch
             {
