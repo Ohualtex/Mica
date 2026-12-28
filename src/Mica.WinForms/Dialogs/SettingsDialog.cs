@@ -21,13 +21,17 @@ public sealed class SettingsDialog : MicaDialogForm
     }
 
     private readonly WorkspaceShellContext _context;
+    private readonly MicaButton _btnNavAppearance;
+    private readonly MicaButton _btnNavAi;
+    private readonly Panel _pnlAppearance;
+    private readonly Panel _pnlAi;
     private readonly ComboBoxEdit _cmbLanguage;
     private readonly ComboBoxEdit _cmbTheme;
     private readonly ComboBoxEdit _cmbProvider;
     private readonly TextEdit _txtModel;
     private readonly TextEdit _txtEndpoint;
     private readonly TextEdit _txtApiKey;
-    private readonly SimpleButton _btnClearKey;
+    private readonly MicaButton _btnClearKey;
 
     public SettingsDialog(WorkspaceShellContext context)
         : base(context.Theme)
@@ -40,16 +44,77 @@ public sealed class SettingsDialog : MicaDialogForm
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
-        ClientSize = new Size(495, 415);
+        ClientSize = new Size(640, 440);
+        BackColor = pal.Canvas;
 
-        var root = new TableLayoutPanel
+        var shell = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(18),
-            ColumnCount = 1,
-            RowCount = 13,
+            ColumnCount = 3,
+            RowCount = 1,
             BackColor = pal.Canvas
         };
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 168));
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 1));
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+
+        // Left Category Navigation
+        var navPane = new Panel { Dock = DockStyle.Fill, BackColor = pal.Sidebar, Padding = new Padding(12, 16, 12, 12) };
+        _btnNavAppearance = new MicaButton
+        {
+            Dock = DockStyle.Top,
+            Height = 34,
+            Text = loc.CurrentLanguage == "tr" ? "Görünüm & Dil" : "Appearance",
+            Glyph = MicaGlyph.ThemeLight,
+            Kind = MicaButtonKind.Secondary,
+            AlignLeft = true,
+            CornerRadius = 7
+        };
+        var navSpacer = new Panel { Dock = DockStyle.Top, Height = 6, BackColor = pal.Sidebar };
+        _btnNavAi = new MicaButton
+        {
+            Dock = DockStyle.Top,
+            Height = 34,
+            Text = loc.GetString("Panel.AiTab"),
+            Glyph = MicaGlyph.SparkleAi,
+            Kind = MicaButtonKind.Ghost,
+            AlignLeft = true,
+            CornerRadius = 7
+        };
+        _btnNavAppearance.ApplyTheme(pal);
+        _btnNavAi.ApplyTheme(pal);
+
+        navPane.Controls.Add(_btnNavAi);
+        navPane.Controls.Add(navSpacer);
+        navPane.Controls.Add(_btnNavAppearance);
+
+        var navDivider = new Panel { Dock = DockStyle.Fill, BackColor = pal.Border };
+
+        // Right Content + Footer Shell
+        var rightShell = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Padding = new Padding(22, 18, 22, 16),
+            BackColor = pal.Canvas
+        };
+        rightShell.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        rightShell.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var contentHost = new Panel { Dock = DockStyle.Fill, BackColor = pal.Canvas };
+
+        // --- Appearance & Language Page ---
+        _pnlAppearance = new Panel { Dock = DockStyle.Fill, BackColor = pal.Canvas };
+        var appTable = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 5, BackColor = pal.Canvas };
+        var appHeader = new LabelControl { Text = loc.CurrentLanguage == "tr" ? "Görünüm ve Dil" : "Appearance & Language", Margin = new Padding(0, 0, 0, 14) };
+        appHeader.Appearance.Font = new Font("Segoe UI Semibold", 12.5f);
+        appHeader.Appearance.ForeColor = pal.Text;
+        appHeader.Appearance.TextOptions.HotkeyPrefix = DevExpress.Utils.HKeyPrefix.None;
+        appHeader.Appearance.Options.UseFont = true;
+        appHeader.Appearance.Options.UseForeColor = true;
+        appHeader.Appearance.Options.UseTextOptions = true;
 
         _cmbLanguage = CreateCombo([
             new LanguageOption("en", "English"),
@@ -65,6 +130,22 @@ public sealed class SettingsDialog : MicaDialogForm
         ], context.Theme);
         _cmbTheme.SelectedItem = _cmbTheme.Properties.Items.Cast<ThemeOption>()
             .FirstOrDefault(o => o.Mode == context.Preferences.ThemeMode);
+
+        appTable.Controls.Add(appHeader, 0, 0);
+        appTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.Language"), pal.Muted), 0, 1);
+        appTable.Controls.Add(_cmbLanguage, 0, 2);
+        appTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.Theme"), pal.Muted, topPad: 12), 0, 3);
+        appTable.Controls.Add(_cmbTheme, 0, 4);
+        _pnlAppearance.Controls.Add(appTable);
+
+        // --- AI Assistant Page ---
+        _pnlAi = new Panel { Dock = DockStyle.Fill, BackColor = pal.Canvas, Visible = false };
+        var aiTable = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 9, BackColor = pal.Canvas };
+        var aiHeader = new LabelControl { Text = loc.GetString("Ai.PanelTitle"), Margin = new Padding(0, 0, 0, 14) };
+        aiHeader.Appearance.Font = new Font("Segoe UI Semibold", 12.5f);
+        aiHeader.Appearance.ForeColor = pal.Text;
+        aiHeader.Appearance.Options.UseFont = true;
+        aiHeader.Appearance.Options.UseForeColor = true;
 
         _cmbProvider = CreateCombo([AiProviderKind.Gemini, AiProviderKind.OpenAiCompatible], context.Theme);
         _cmbProvider.SelectedItem = context.Preferences.AiProvider;
@@ -91,8 +172,15 @@ public sealed class SettingsDialog : MicaDialogForm
             }
         };
 
-        _btnClearKey = new SimpleButton { Text = loc.GetString("Settings.ClearKey"), Size = new Size(145, 28) };
-        context.Theme.StyleFlatButton(_btnClearKey);
+        _btnClearKey = new MicaButton
+        {
+            Text = loc.GetString("Settings.ClearKey"),
+            Size = new Size(138, 28),
+            Kind = MicaButtonKind.Secondary,
+            CornerRadius = 6,
+            Margin = new Padding(8, 0, 0, 0)
+        };
+        _btnClearKey.ApplyTheme(pal);
         _btnClearKey.Click += async (_, _) =>
         {
             if (_cmbProvider.SelectedItem is AiProviderKind kind)
@@ -104,36 +192,53 @@ public sealed class SettingsDialog : MicaDialogForm
             }
         };
 
-        var keyRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1 };
+        var keyRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, BackColor = pal.Canvas };
         keyRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         keyRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         keyRow.Controls.Add(_txtApiKey, 0, 0);
         keyRow.Controls.Add(_btnClearKey, 1, 0);
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Padding = new Padding(0, 12, 0, 0) };
-        var btnSave = new SimpleButton { Text = loc.GetString("Action.Save"), Size = new Size(105, 32) };
-        var btnCancel = new SimpleButton { Text = loc.GetString("Action.Cancel"), Size = new Size(100, 32), DialogResult = DialogResult.Cancel };
-        context.Theme.StyleFlatButton(btnSave, accent: true);
-        context.Theme.StyleFlatButton(btnCancel);
+        aiTable.Controls.Add(aiHeader, 0, 0);
+        aiTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.AiProvider"), pal.Muted), 0, 1);
+        aiTable.Controls.Add(_cmbProvider, 0, 2);
+        aiTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.AiModel"), pal.Muted, topPad: 10), 0, 3);
+        aiTable.Controls.Add(_txtModel, 0, 4);
+        aiTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.AiEndpoint"), pal.Muted, topPad: 10), 0, 5);
+        aiTable.Controls.Add(_txtEndpoint, 0, 6);
+        aiTable.Controls.Add(CreateFieldLabel(loc.GetString("Settings.ApiKey"), pal.Muted, topPad: 10), 0, 7);
+        aiTable.Controls.Add(keyRow, 0, 8);
+        _pnlAi.Controls.Add(aiTable);
+
+        contentHost.Controls.Add(_pnlAppearance);
+        contentHost.Controls.Add(_pnlAi);
+
+        _btnNavAppearance.Click += (_, _) => SelectCategory(appearance: true);
+        _btnNavAi.Click += (_, _) => SelectCategory(appearance: false);
+
+        var buttons = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            FlowDirection = FlowDirection.RightToLeft,
+            Padding = new Padding(0, 12, 0, 0),
+            BackColor = pal.Canvas
+        };
+        var btnSave = new MicaButton { Text = loc.GetString("Action.Save"), Size = new Size(116, 32), Kind = MicaButtonKind.Primary, CornerRadius = 7 };
+        var btnCancel = new MicaButton { Text = loc.GetString("Action.Cancel"), Size = new Size(92, 32), Kind = MicaButtonKind.Secondary, CornerRadius = 7, DialogResult = DialogResult.Cancel, Margin = new Padding(0, 0, 8, 0) };
+        btnSave.ApplyTheme(pal);
+        btnCancel.ApplyTheme(pal);
         btnSave.Click += async (_, _) => await SaveSettingsAsync();
         buttons.Controls.Add(btnSave);
         buttons.Controls.Add(btnCancel);
 
-        root.Controls.Add(CreateFieldLabel(loc.GetString("Settings.Language"), pal.Muted), 0, 0);
-        root.Controls.Add(_cmbLanguage, 0, 1);
-        root.Controls.Add(CreateFieldLabel(loc.GetString("Settings.Theme"), pal.Muted, topPad: 8), 0, 2);
-        root.Controls.Add(_cmbTheme, 0, 3);
-        root.Controls.Add(CreateFieldLabel(loc.GetString("Settings.AiProvider"), pal.Muted, topPad: 8), 0, 4);
-        root.Controls.Add(_cmbProvider, 0, 5);
-        root.Controls.Add(CreateFieldLabel(loc.GetString("Settings.AiModel"), pal.Muted, topPad: 8), 0, 6);
-        root.Controls.Add(_txtModel, 0, 7);
-        root.Controls.Add(CreateFieldLabel(loc.GetString("Settings.AiEndpoint"), pal.Muted, topPad: 8), 0, 8);
-        root.Controls.Add(_txtEndpoint, 0, 9);
-        root.Controls.Add(CreateFieldLabel(loc.GetString("Settings.ApiKey"), pal.Muted, topPad: 8), 0, 10);
-        root.Controls.Add(keyRow, 0, 11);
-        root.Controls.Add(buttons, 0, 12);
+        rightShell.Controls.Add(contentHost, 0, 0);
+        rightShell.Controls.Add(buttons, 0, 1);
 
-        Controls.Add(root);
+        shell.Controls.Add(navPane, 0, 0);
+        shell.Controls.Add(navDivider, 1, 0);
+        shell.Controls.Add(rightShell, 2, 0);
+
+        Controls.Add(shell);
         AcceptButton = btnSave;
         CancelButton = btnCancel;
         Load += async (_, _) =>
@@ -144,6 +249,14 @@ public sealed class SettingsDialog : MicaDialogForm
                 _txtApiKey.Properties.NullValuePrompt = "Saved (enter new key to replace)";
             }
         };
+    }
+
+    private void SelectCategory(bool appearance)
+    {
+        _pnlAppearance.Visible = appearance;
+        _pnlAi.Visible = !appearance;
+        _btnNavAppearance.Kind = appearance ? MicaButtonKind.Secondary : MicaButtonKind.Ghost;
+        _btnNavAi.Kind = !appearance ? MicaButtonKind.Secondary : MicaButtonKind.Ghost;
     }
 
     private async Task SaveSettingsAsync()

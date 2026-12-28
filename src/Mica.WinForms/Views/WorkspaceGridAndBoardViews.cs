@@ -17,6 +17,12 @@ namespace Mica.WinForms.Views;
 /// </summary>
 public sealed class GridViewControl : XtraUserControl, IWorkspaceView
 {
+    private readonly Panel _topBar;
+    private readonly Panel _topDivider;
+    private readonly TextEdit _txtSearch;
+    private readonly MicaButton _btnClearSearch;
+    private readonly LabelControl _lblRowCount;
+    private readonly Panel _gridHost;
     private readonly GridControl _grid;
     private readonly GridView _gridView;
     private readonly GridColumn _colTitle;
@@ -27,16 +33,39 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
     private readonly GridColumn _colFiles;
     private readonly GridColumn _colUpdated;
     private MicaThemeManager? _theme;
+    private ILocalizationService? _loc;
     private bool _suppressSelection;
 
     public GridViewControl()
     {
         Dock = DockStyle.Fill;
-        Padding = new Padding(12);
 
+        _topBar = new Panel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(16, 6, 16, 6) };
+        _topDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
+
+        var leftBar = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
+        _txtSearch = new TextEdit { Width = 280, Margin = new Padding(0, 1, 8, 0), Font = new Font("Segoe UI", 9f) };
+        _btnClearSearch = new MicaButton { Size = new Size(64, 26), Text = "Clear", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 1, 0, 0), Visible = false };
+        leftBar.Controls.AddRange([_txtSearch, _btnClearSearch]);
+
+        _lblRowCount = new LabelControl { Dock = DockStyle.Right, Padding = new Padding(0, 6, 0, 0) };
+        _lblRowCount.Appearance.Font = new Font("Segoe UI Semibold", 8.75f);
+
+        _topBar.Controls.Add(leftBar);
+        _topBar.Controls.Add(_lblRowCount);
+
+        _gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12) };
         _grid = new GridControl { Dock = DockStyle.Fill };
         _gridView = new GridView(_grid);
         _grid.MainView = _gridView;
+
+        _txtSearch.TextChanged += (_, _) =>
+        {
+            var q = _txtSearch.Text.Trim();
+            _gridView.ApplyFindFilter(q);
+            _btnClearSearch.Visible = !string.IsNullOrEmpty(q);
+        };
+        _btnClearSearch.Click += (_, _) => _txtSearch.Text = string.Empty;
 
         _gridView.OptionsBehavior.Editable = false;
         _gridView.OptionsBehavior.ReadOnly = true;
@@ -44,20 +73,20 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
         _gridView.OptionsView.ShowIndicator = false;
         _gridView.OptionsView.EnableAppearanceEvenRow = true;
         _gridView.OptionsSelection.EnableAppearanceFocusedCell = false;
-        _gridView.OptionsFind.AlwaysVisible = true;
-        _gridView.OptionsFind.ShowCloseButton = false;
-        _gridView.RowHeight = 36;
+        _gridView.OptionsFind.AlwaysVisible = false;
+        _gridView.RowHeight = 40;
         _gridView.RowCellStyle += OnGridRowCellStyle;
+        _gridView.CustomDrawCell += OnGridCustomDrawCell;
 
         _colTitle = CreateColumn(nameof(WorkspaceItemRow.Title), 220);
         _colPreview = CreateColumn(nameof(WorkspaceItemRow.Preview), 280);
-        _colStatus = CreateColumn(nameof(WorkspaceItemRow.TaskStatusText), 100);
-        _colPriority = CreateColumn(nameof(WorkspaceItemRow.PriorityText), 90);
+        _colStatus = CreateColumn(nameof(WorkspaceItemRow.TaskStatusText), 108);
+        _colPriority = CreateColumn(nameof(WorkspaceItemRow.PriorityText), 94);
         _colDueDate = CreateColumn(nameof(WorkspaceItemRow.DueDateUtc), 105);
         _colDueDate.DisplayFormat.FormatType = FormatType.DateTime;
         _colDueDate.DisplayFormat.FormatString = "yyyy-MM-dd";
 
-        _colFiles = CreateColumn(nameof(WorkspaceItemRow.FileBadge), 85);
+        _colFiles = CreateColumn(nameof(WorkspaceItemRow.FileBadge), 96);
         _colUpdated = CreateColumn(nameof(WorkspaceItemRow.UpdatedAtUtc), 130);
         _colUpdated.DisplayFormat.FormatType = FormatType.DateTime;
         _colUpdated.DisplayFormat.FormatString = "yyyy-MM-dd HH:mm";
@@ -85,7 +114,10 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
             }
         };
 
-        Controls.Add(_grid);
+        _gridHost.Controls.Add(_grid);
+        Controls.Add(_gridHost);
+        Controls.Add(_topDivider);
+        Controls.Add(_topBar);
     }
 
     public WorkspaceViewMode ViewMode => WorkspaceViewMode.Grid;
@@ -102,6 +134,7 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
         try
         {
             _grid.DataSource = rows.ToList();
+            UpdateRowCountText(rows.Count);
             if (selectedItem is not null)
             {
                 var rowHandle = _gridView.LocateByValue(nameof(WorkspaceItemRow.Id), selectedItem.Id);
@@ -120,20 +153,93 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
     public void ApplyTheme(MicaThemeManager theme)
     {
         _theme = theme;
-        BackColor = theme.Current.Canvas;
+        var p = theme.Current;
+        BackColor = p.Canvas;
+        _topBar.BackColor = p.Sidebar;
+        _topDivider.BackColor = p.Border;
+        _gridHost.BackColor = p.Canvas;
+        theme.StyleTextEdit(_txtSearch, p.Card, framed: true);
+        _btnClearSearch.ApplyTheme(p);
+        _lblRowCount.Appearance.ForeColor = p.Muted;
+        _lblRowCount.Appearance.Options.UseForeColor = true;
         theme.StyleGridView(_gridView);
     }
 
     public void ApplyLocalization(ILocalizationService localization)
     {
+        _loc = localization;
         _colTitle.Caption = localization.GetString("Col.Title");
         _colPreview.Caption = localization.GetString("Col.Preview");
         _colStatus.Caption = localization.GetString("Col.Status");
         _colPriority.Caption = localization.GetString("Col.Priority");
         _colDueDate.Caption = localization.GetString("Col.DueDate");
-        _colFiles.Caption = localization.GetString("Panel.FilesSection");
+        _colFiles.Caption = localization.CurrentLanguage == "tr" ? "Dosyalar" : "Files";
         _colUpdated.Caption = localization.GetString("Col.Updated");
-        _gridView.OptionsFind.FindNullPrompt = localization.GetString("Action.SearchPlaceholder");
+        _txtSearch.Properties.NullValuePrompt = localization.GetString("Action.SearchPlaceholder");
+        _btnClearSearch.Text = localization.CurrentLanguage == "tr" ? "Temizle" : "Clear";
+        UpdateRowCountText(_gridView.DataRowCount);
+    }
+
+    private void UpdateRowCountText(int count)
+    {
+        _lblRowCount.Text = _loc?.CurrentLanguage == "tr" ? $"{count} öğe" : $"{count} items";
+    }
+
+    private void OnGridCustomDrawCell(object? sender, DevExpress.XtraGrid.Views.Base.RowCellCustomDrawEventArgs e)
+    {
+        if (_theme is null || (e.Column != _colStatus && e.Column != _colPriority))
+        {
+            return;
+        }
+
+        if (_gridView.GetRow(e.RowHandle) is not WorkspaceItemRow row)
+        {
+            return;
+        }
+
+        var text = e.DisplayText;
+        if (string.IsNullOrWhiteSpace(text) || text == "-")
+        {
+            return;
+        }
+
+        var p = _theme.Current;
+        var fg = e.Column == _colStatus
+            ? row.TaskStatusText switch
+            {
+                nameof(WorkTaskStatus.Done) => p.Success,
+                nameof(WorkTaskStatus.InProgress) => p.Accent,
+                _ => p.Text
+            }
+            : row.PriorityText switch
+            {
+                nameof(WorkTaskPriority.High) => p.Warning,
+                nameof(WorkTaskPriority.Medium) => p.Accent,
+                _ => p.Success
+            };
+
+        e.DefaultDraw();
+        e.Cache.FillRectangle(e.Appearance.BackColor, e.Bounds);
+
+        using var pillFont = new Font("Segoe UI Semibold", 8.25f);
+        var size = TextRenderer.MeasureText(text, pillFont, Size.Empty, TextFormatFlags.NoPadding);
+        var pillW = Math.Min(e.Bounds.Width - 10, size.Width + 16);
+        var pillRect = new RectangleF(e.Bounds.X + 4, e.Bounds.Y + (e.Bounds.Height - 22) / 2f, pillW, 22);
+        using var path = RoundedDrawHelper.CreatePath(pillRect, 6f);
+        using var fill = new SolidBrush(Color.FromArgb(34, fg));
+        using var border = new Pen(Color.FromArgb(95, fg), 1f);
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        e.Graphics.FillPath(fill, path);
+        e.Graphics.DrawPath(border, path);
+
+        TextRenderer.DrawText(
+            e.Graphics,
+            text,
+            pillFont,
+            Rectangle.Round(pillRect),
+            fg,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        e.Handled = true;
     }
 
     private void OnGridRowCellStyle(object? sender, RowCellStyleEventArgs e)
@@ -180,8 +286,9 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
 {
     private readonly Panel _topBar;
     private readonly Panel _topDivider;
+    private readonly MicaIconButton _btnAllItems;
     private readonly MicaIconButton _btnTasksOnly;
-    private readonly LabelControl _lblStats;
+    private readonly Panel _statsPanel;
     private readonly LabelControl _lblHint;
     private readonly Panel _gridHost;
     private readonly GridControl _grid;
@@ -204,18 +311,14 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _topDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
 
         var leftBar = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
-        _btnTasksOnly = new MicaIconButton { Size = new Size(106, 28), BadgeText = "All Items", Margin = new Padding(0, 0, 12, 0) };
-        _btnTasksOnly.Click += (_, _) =>
-        {
-            _tasksOnly = !_tasksOnly;
-            _btnTasksOnly.IsActive = _tasksOnly;
-            UpdateHeaderLabels();
-            RebindFiltered();
-        };
+        _btnAllItems = new MicaIconButton { Size = new Size(88, 28), BadgeText = "All Items", IsActive = true, Margin = new Padding(0, 0, 4, 0) };
+        _btnTasksOnly = new MicaIconButton { Size = new Size(96, 28), BadgeText = "Tasks Only", IsActive = false, Margin = new Padding(0, 0, 14, 0) };
+        _btnAllItems.Click += (_, _) => SetTasksFilter(false);
+        _btnTasksOnly.Click += (_, _) => SetTasksFilter(true);
 
-        _lblStats = new LabelControl { Padding = new Padding(2, 6, 0, 0) };
-        _lblStats.Appearance.Font = new Font("Segoe UI Semibold", 8.75f);
-        leftBar.Controls.AddRange([_btnTasksOnly, _lblStats]);
+        _statsPanel = new Panel { Size = new Size(290, 28), Margin = new Padding(0) };
+        _statsPanel.Paint += OnPaintStatsDots;
+        leftBar.Controls.AddRange([_btnAllItems, _btnTasksOnly, _statsPanel]);
 
         _lblHint = new LabelControl { Dock = DockStyle.Right, Padding = new Padding(0, 6, 0, 0), Text = "Drag cards between columns to change status" };
         _lblHint.Appearance.Font = new Font("Segoe UI", 8.5f);
@@ -228,7 +331,7 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _grid.MainView = _tileView;
 
         _tileView.OptionsTiles.LayoutMode = TileViewLayoutMode.Kanban;
-        _tileView.OptionsTiles.ItemSize = new Size(236, 138);
+        _tileView.OptionsTiles.ItemSize = new Size(236, 146);
         _tileView.OptionsTiles.Padding = new Padding(10);
         _tileView.OptionsTiles.IndentBetweenGroups = 12;
         _tileView.OptionsTiles.IndentBetweenItems = 10;
@@ -251,18 +354,18 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _elStripe = new TileViewItemElement
         {
             TextAlignment = TileItemContentAlignment.Manual,
-            TextLocation = new Point(0, 12),
-            Width = 4,
-            Height = 114
+            TextLocation = new Point(0, 10),
+            Width = 3,
+            Height = 126
         };
         _elStripe.Appearance.Normal.Options.UseBackColor = true;
 
         _elTitle = new TileViewItemElement
         {
             TextAlignment = TileItemContentAlignment.Manual,
-            TextLocation = new Point(16, 10),
+            TextLocation = new Point(15, 10),
             Width = 208,
-            Height = 36
+            Height = 38
         };
         _elTitle.Appearance.Normal.Font = new Font("Segoe UI Semibold", 10f);
         _elTitle.Appearance.Normal.TextOptions.WordWrap = WordWrap.Wrap;
@@ -273,9 +376,9 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _elPreview = new TileViewItemElement
         {
             TextAlignment = TileItemContentAlignment.Manual,
-            TextLocation = new Point(16, 50),
+            TextLocation = new Point(15, 52),
             Width = 208,
-            Height = 52
+            Height = 58
         };
         _elPreview.Appearance.Normal.Font = new Font("Segoe UI", 8.5f);
         _elPreview.Appearance.Normal.TextOptions.WordWrap = WordWrap.Wrap;
@@ -286,9 +389,9 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _elMeta = new TileViewItemElement
         {
             TextAlignment = TileItemContentAlignment.Manual,
-            TextLocation = new Point(16, 108),
+            TextLocation = new Point(15, 114),
             Width = 208,
-            Height = 20
+            Height = 22
         };
         _elMeta.Appearance.Normal.Font = new Font("Segoe UI Semibold", 8.25f);
         _elMeta.Appearance.Normal.Options.UseFont = true;
@@ -371,11 +474,12 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _topBar.BackColor = p.Sidebar;
         _topDivider.BackColor = p.Border;
         _gridHost.BackColor = p.Canvas;
-        _lblStats.Appearance.ForeColor = p.Muted;
-        _lblStats.Appearance.Options.UseForeColor = true;
+        _statsPanel.BackColor = p.Sidebar;
         _lblHint.Appearance.ForeColor = p.Muted;
         _lblHint.Appearance.Options.UseForeColor = true;
+        _btnAllItems.ApplyTheme(p);
         _btnTasksOnly.ApplyTheme(p);
+        _statsPanel.Invalidate();
 
         theme.StyleTileView(_tileView);
         _tileView.Appearance.GroupText.Font = new Font("Segoe UI Semibold", 10.5f);
@@ -422,29 +526,67 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         }
     }
 
+    private void SetTasksFilter(bool tasksOnly)
+    {
+        _tasksOnly = tasksOnly;
+        _btnAllItems.IsActive = !tasksOnly;
+        _btnTasksOnly.IsActive = tasksOnly;
+        UpdateHeaderLabels();
+        RebindFiltered();
+    }
+
     private void UpdateHeaderLabels()
     {
         var tr = _loc?.CurrentLanguage == "tr";
-        _btnTasksOnly.BadgeText = _tasksOnly
-            ? (_loc?.GetString("Board.TasksOnly") ?? "Tasks Only")
-            : (_loc?.GetString("Board.AllCards") ?? "All Items");
+        _btnAllItems.BadgeText = _loc?.GetString("Board.AllCards") ?? "All Items";
+        _btnTasksOnly.BadgeText = _loc?.GetString("Board.TasksOnly") ?? "Tasks Only";
         _lblHint.Text = tr
             ? "Kartları sütunlar arasında sürükleyerek görev durumunu güncelle"
             : "Drag cards between columns to change status";
         if (_theme is not null)
         {
+            _btnAllItems.ApplyTheme(_theme.Current);
             _btnTasksOnly.ApplyTheme(_theme.Current);
         }
 
         UpdateStatsText();
     }
 
-    private void UpdateStatsText()
+    private void UpdateStatsText() => _statsPanel.Invalidate();
+
+    private void OnPaintStatsDots(object? sender, PaintEventArgs e)
     {
+        var p = _theme?.Current ?? MicaPalette.CrystalCharcoalDark;
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        e.Graphics.Clear(p.Sidebar);
+
         var todo = _allRows.Count(r => r.IsTaskEnabled && r.TaskStatusText == nameof(WorkTaskStatus.Todo));
         var prog = _allRows.Count(r => r.IsTaskEnabled && r.TaskStatusText == nameof(WorkTaskStatus.InProgress));
         var done = _allRows.Count(r => r.IsTaskEnabled && r.TaskStatusText == nameof(WorkTaskStatus.Done));
-        _lblStats.Text = $"Todo: {todo}  ·  InProgress: {prog}  ·  Done: {done}";
+
+        using var font = new Font("Segoe UI Semibold", 8.5f);
+        var entries = new[]
+        {
+            (p.Warning, $"Todo {todo}"),
+            (p.Accent, $"In Progress {prog}"),
+            (p.Success, $"Done {done}")
+        };
+
+        var x = 0f;
+        foreach (var (dotCol, label) in entries)
+        {
+            using var brush = new SolidBrush(dotCol);
+            e.Graphics.FillEllipse(brush, x, 11f, 6f, 6f);
+            var textSize = TextRenderer.MeasureText(label, font, Size.Empty, TextFormatFlags.NoPadding);
+            TextRenderer.DrawText(
+                e.Graphics,
+                label,
+                font,
+                new Rectangle((int)x + 10, 0, textSize.Width + 4, _statsPanel.Height),
+                p.Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+            x += textSize.Width + 24;
+        }
     }
 
     private void OnTileItemDrop(object? sender, DevExpress.XtraGrid.Views.Tile.ItemDropEventArgs e)

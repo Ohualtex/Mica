@@ -36,6 +36,7 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
     }
 
     private readonly List<QuickEntry> _allEntries;
+    private readonly MicaPalette _palette;
     private readonly TextEdit _txtQuery;
     private readonly ListBoxControl _listResults;
 
@@ -48,9 +49,10 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
         : base(theme)
     {
         var p = theme.Current;
+        _palette = p;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
-        ClientSize = new Size(520, 340);
+        ClientSize = new Size(560, 380);
         BackColor = p.Border;
 
         _allEntries =
@@ -90,18 +92,19 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 3,
+            RowCount = 4,
             BackColor = p.Sidebar,
-            Padding = new Padding(10)
+            Padding = new Padding(12)
         };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 9));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 10));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _txtQuery = new TextEdit { Dock = DockStyle.Fill };
         _txtQuery.Properties.NullValuePrompt = placeholder;
         _txtQuery.Properties.Appearance.Font = new Font("Segoe UI", 11f);
-        theme.StyleTextEdit(_txtQuery, p.Canvas);
+        theme.StyleTextEdit(_txtQuery, p.Canvas, framed: true);
         _txtQuery.TextChanged += (_, _) => FilterResults();
         _txtQuery.KeyDown += OnInputKeyDown;
 
@@ -110,15 +113,27 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
         _listResults = new ListBoxControl
         {
             Dock = DockStyle.Fill,
-            ItemHeight = 30
+            ItemHeight = 36
         };
         theme.StyleListBox(_listResults, p.Sidebar);
+        _listResults.DrawItem += OnDrawQuickEntry;
         _listResults.DoubleClick += (_, _) => AcceptCurrent();
         _listResults.KeyDown += OnInputKeyDown;
+
+        var hintBar = new LabelControl
+        {
+            Dock = DockStyle.Fill,
+            Text = "↑↓ Navigate   ·   Enter Select   ·   Esc Close",
+            Padding = new Padding(2, 6, 0, 0)
+        };
+        hintBar.Appearance.Font = new Font("Segoe UI", 8f);
+        hintBar.Appearance.ForeColor = p.Muted;
+        hintBar.Appearance.Options.UseForeColor = true;
 
         layout.Controls.Add(_txtQuery, 0, 0);
         layout.Controls.Add(divider, 0, 1);
         layout.Controls.Add(_listResults, 0, 2);
+        layout.Controls.Add(hintBar, 0, 3);
 
         inner.Controls.Add(layout);
         Controls.Add(inner);
@@ -173,6 +188,85 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
             e.Handled = true;
             _listResults.SelectedIndex = Math.Max(_listResults.SelectedIndex - 1, 0);
         }
+    }
+
+    private void OnDrawQuickEntry(object? sender, ListBoxDrawItemEventArgs e)
+    {
+        if (e.Index < 0 || _listResults.GetItem(e.Index) is not QuickEntry entry)
+        {
+            return;
+        }
+
+        var selected = (e.State & DrawItemState.Selected) != 0;
+        e.Cache.FillRectangle(_palette.Sidebar, e.Bounds);
+
+        e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+        var rowRect = new RectangleF(e.Bounds.X + 2f, e.Bounds.Y + 2f, e.Bounds.Width - 6f, e.Bounds.Height - 4f);
+        if (selected)
+        {
+            using var rowPath = RoundedDrawHelper.CreatePath(rowRect, 6f);
+            using var bgBrush = new SolidBrush(_palette.CardHover);
+            using var borderPen = new Pen(Color.FromArgb(145, _palette.Accent), 1f);
+            e.Graphics.FillPath(bgBrush, rowPath);
+            e.Graphics.DrawPath(borderPen, rowPath);
+        }
+
+        var (badgeText, badgeCol) = entry.Kind switch
+        {
+            QuickActionKind.OpenItem => (entry.Subtitle == "Note" ? "Note" : "Task", entry.Subtitle == "Note" ? _palette.Accent : _palette.Success),
+            QuickActionKind.OpenSpace => ("Space", _palette.Muted),
+            QuickActionKind.OpenCodeFile => ("Code", _palette.Success),
+            QuickActionKind.OpenCodeSymbol => ("Symbol", _palette.Accent),
+            _ => ("Action", _palette.Warning)
+        };
+
+        using var badgeFont = new Font("Segoe UI Semibold", 7.75f);
+        var badgeW = 54;
+        var badgeRect = new RectangleF(e.Bounds.X + 10f, e.Bounds.Y + (e.Bounds.Height - 20) / 2f, badgeW, 20f);
+        using (var bPath = RoundedDrawHelper.CreatePath(badgeRect, 5f))
+        using (var bBrush = new SolidBrush(Color.FromArgb(36, badgeCol)))
+        using (var bPen = new Pen(Color.FromArgb(95, badgeCol), 1f))
+        {
+            e.Graphics.FillPath(bBrush, bPath);
+            e.Graphics.DrawPath(bPen, bPath);
+        }
+
+        TextRenderer.DrawText(
+            e.Graphics,
+            badgeText,
+            badgeFont,
+            Rectangle.Round(badgeRect),
+            badgeCol,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+        var subSize = string.IsNullOrWhiteSpace(entry.Subtitle)
+            ? Size.Empty
+            : TextRenderer.MeasureText(entry.Subtitle, badgeFont, Size.Empty, TextFormatFlags.NoPadding);
+        var subReserve = Math.Min(175, subSize.Width + 18);
+
+        using var titleFont = new Font("Segoe UI", 9.5f, selected ? FontStyle.Bold : FontStyle.Regular);
+        var titleRect = new Rectangle(e.Bounds.X + 74, e.Bounds.Y, Math.Max(40, e.Bounds.Width - 82 - subReserve), e.Bounds.Height);
+        TextRenderer.DrawText(
+            e.Graphics,
+            entry.Title,
+            titleFont,
+            titleRect,
+            selected ? _palette.Text : _palette.Text,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        if (!string.IsNullOrWhiteSpace(entry.Subtitle))
+        {
+            var subRect = new Rectangle(e.Bounds.Right - subReserve - 8, e.Bounds.Y, subReserve, e.Bounds.Height);
+            TextRenderer.DrawText(
+                e.Graphics,
+                entry.Subtitle,
+                badgeFont,
+                subRect,
+                _palette.Muted,
+                TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
+
+        e.Handled = true;
     }
 
     private void AcceptCurrent()
