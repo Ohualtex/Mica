@@ -33,7 +33,8 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         public bool IsDone { get; init; }
         public float X { get; set; }
         public float Y { get; set; }
-        public float Radius { get; init; }
+        public float Radius { get; set; }
+        public int Degree { get; set; }
     }
 
     private sealed record GraphEdge(
@@ -86,8 +87,12 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
     private GraphNode? _hoveredNode;
     private GraphNode? _draggingNode;
     private bool _isPanning;
+    private bool _hasFittedOnce;
     private Point _lastMouse;
     private Point _mouseDownPoint;
+    private RectangleF _btnZoomOutRect;
+    private RectangleF _btnZoomInRect;
+    private RectangleF _btnZoomFitRect;
 
     public GraphViewControl()
     {
@@ -146,7 +151,15 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         _canvas.MouseUp += OnCanvasMouseUp;
         _canvas.MouseWheel += OnCanvasMouseWheel;
         _canvas.DoubleClick += OnCanvasDoubleClick;
-        _canvas.Resize += (_, _) => _canvas.Invalidate();
+        _canvas.Resize += (_, _) =>
+        {
+            if (!_hasFittedOnce && _canvas.Width > 200 && _canvas.Height > 200 && _nodes.Count > 0)
+            {
+                FitToCanvas();
+                _hasFittedOnce = true;
+            }
+            _canvas.Invalidate();
+        };
 
         Controls.Add(_canvas);
         Controls.Add(_topDivider);
@@ -357,6 +370,24 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             }
         }
 
+        foreach (var edge in _edges)
+        {
+            edge.From.Degree++;
+            edge.To.Degree++;
+        }
+
+        // Degree-scaled Obsidian-style node radii while keeping Space/Task/Note/File distinction clear
+        foreach (var node in _nodes)
+        {
+            var baseR = node.Kind switch
+            {
+                GraphNodeKind.Space => 12.5f,
+                GraphNodeKind.FileLink => 8.5f,
+                _ => 9.5f
+            };
+            node.Radius = MathF.Min(20f, baseR + MathF.Sqrt(node.Degree) * 2.1f);
+        }
+
         if (!relayout)
         {
             var missingPos = 0;
@@ -376,11 +407,13 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             if (missingPos > 0)
             {
                 RunForceLayout();
+                FitToCanvas();
             }
         }
         else
         {
             RunForceLayout();
+            FitToCanvas();
         }
 
         _lblStats.Text = _loc?.CurrentLanguage == "tr"
@@ -397,15 +430,15 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             return;
         }
 
-        // Seed deterministic positions around origin
+        // Seed deterministic positions around generous rings so interconnected clusters never bunch together
         for (var i = 0; i < _nodes.Count; i++)
         {
             var angle = (2.0 * Math.PI * i) / _nodes.Count;
             var ring = _nodes[i].Kind switch
             {
-                GraphNodeKind.Space => 150f,
-                GraphNodeKind.FileLink => 340f,
-                _ => 245f
+                GraphNodeKind.Space => 220f,
+                GraphNodeKind.FileLink => 500f,
+                _ => 360f
             };
             _nodes[i].X = (float)(Math.Cos(angle) * ring);
             _nodes[i].Y = (float)(Math.Sin(angle) * ring);
@@ -415,12 +448,12 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         var dispY = new float[_nodes.Count];
         var indexOf = _nodes.Select((n, idx) => (n, idx)).ToDictionary(x => x.n, x => x.idx);
 
-        for (var iter = 0; iter < 120; iter++)
+        for (var iter = 0; iter < 180; iter++)
         {
             Array.Clear(dispX);
             Array.Clear(dispY);
 
-            // Repulsion
+            // Stronger repulsion to prevent label overlap on full-screen viewports
             for (var i = 0; i < _nodes.Count; i++)
             {
                 for (var j = i + 1; j < _nodes.Count; j++)
@@ -429,7 +462,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                     var dy = _nodes[i].Y - _nodes[j].Y;
                     var distSq = dx * dx + dy * dy + 0.01f;
                     var dist = MathF.Sqrt(distSq);
-                    var force = 16500f / distSq;
+                    var force = 46000f / distSq;
                     var fx = (dx / dist) * force;
                     var fy = (dy / dist) * force;
                     dispX[i] += fx;
@@ -439,7 +472,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                 }
             }
 
-            // Spring attraction along edges
+            // Spring attraction along all nested/semantic edges
             foreach (var edge in _edges)
             {
                 if (!indexOf.TryGetValue(edge.From, out var a) || !indexOf.TryGetValue(edge.To, out var b))
@@ -450,8 +483,8 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                 var dx = _nodes[b].X - _nodes[a].X;
                 var dy = _nodes[b].Y - _nodes[a].Y;
                 var dist = MathF.Sqrt(dx * dx + dy * dy) + 0.01f;
-                var targetDist = edge.From.Kind == GraphNodeKind.Space && edge.To.Kind != GraphNodeKind.Space ? 155f : 195f;
-                var pull = (dist - targetDist) * 0.055f;
+                var targetDist = edge.From.Kind == GraphNodeKind.Space && edge.To.Kind != GraphNodeKind.Space ? 215f : 265f;
+                var pull = (dist - targetDist) * 0.048f;
                 var fx = (dx / dist) * pull;
                 var fy = (dy / dist) * pull;
                 dispX[a] += fx;
@@ -460,21 +493,44 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                 dispY[b] -= fy;
             }
 
-            // Weak center gravity
+            // Gentle center gravity
             for (var i = 0; i < _nodes.Count; i++)
             {
-                dispX[i] -= _nodes[i].X * 0.008f;
-                dispY[i] -= _nodes[i].Y * 0.008f;
+                dispX[i] -= _nodes[i].X * 0.004f;
+                dispY[i] -= _nodes[i].Y * 0.004f;
 
                 var mag = MathF.Sqrt(dispX[i] * dispX[i] + dispY[i] * dispY[i]);
                 if (mag > 0.1f)
                 {
-                    var clamped = MathF.Min(mag, 22f);
+                    var clamped = MathF.Min(mag, 26f);
                     _nodes[i].X += (dispX[i] / mag) * clamped;
                     _nodes[i].Y += (dispY[i] / mag) * clamped;
                 }
             }
         }
+    }
+
+    private void FitToCanvas()
+    {
+        if (_nodes.Count == 0 || _canvas.Width < 160 || _canvas.Height < 160)
+        {
+            return;
+        }
+
+        var minX = _nodes.Min(n => n.X - n.Radius - 70f);
+        var maxX = _nodes.Max(n => n.X + n.Radius + 70f);
+        var minY = _nodes.Min(n => n.Y - n.Radius - 30f);
+        var maxY = _nodes.Max(n => n.Y + n.Radius + 40f);
+
+        var spanX = MathF.Max(120f, maxX - minX);
+        var spanY = MathF.Max(120f, maxY - minY);
+        var fitZoom = MathF.Min((_canvas.Width * 0.86f) / spanX, (_canvas.Height * 0.82f) / spanY);
+        _zoom = Math.Clamp(fitZoom, 0.78f, 1.35f);
+
+        var midX = (minX + maxX) * 0.5f;
+        var midY = (minY + maxY) * 0.5f;
+        _pan = new PointF(-midX * _zoom, -midY * _zoom);
+        _hasFittedOnce = true;
     }
 
     private PointF WorldToScreen(float wx, float wy)
@@ -636,21 +692,26 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                 _ => p.Text
             };
 
-            var fillColor = node.Kind == GraphNodeKind.Space
-                ? Color.FromArgb(dimmed ? 55 : 220, baseColor)
-                : (dimmed ? Color.FromArgb(70, p.Card) : p.Card);
-
-            var ringColor = dimmed ? Color.FromArgb(65, p.Border) : baseColor;
+            var fillColor = Color.FromArgb(dimmed ? 55 : 235, baseColor);
             var isSelected = node == activeNode || (_selectedItemId.HasValue && node.EntityId == _selectedItemId.Value);
+
+            // Soft radial glow halo for active/hovered or hub nodes (Obsidian Graph signature)
+            if (!dimmed && (isSelected || node.Kind == GraphNodeKind.Space))
+            {
+                var haloR = r + (isSelected ? 8f : 4.5f);
+                using var haloBrush = new SolidBrush(Color.FromArgb(isSelected ? 54 : 28, baseColor));
+                g.FillEllipse(haloBrush, pt.X - haloR, pt.Y - haloR, haloR * 2, haloR * 2);
+            }
 
             using (var fill = new SolidBrush(fillColor))
             {
                 g.FillEllipse(fill, pt.X - r, pt.Y - r, r * 2, r * 2);
             }
 
-            using (var ring = new Pen(ringColor, isSelected ? 2.4f : 1.5f))
+            if (isSelected)
             {
-                g.DrawEllipse(ring, pt.X - r, pt.Y - r, r * 2, r * 2);
+                using var ring = new Pen(p.Text, 1.8f);
+                g.DrawEllipse(ring, pt.X - r - 1f, pt.Y - r - 1f, (r + 1f) * 2, (r + 1f) * 2);
             }
 
             var textColor = dimmed ? Color.FromArgb(95, p.Muted) : p.Text;
@@ -719,23 +780,80 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             (tr ? "Kod / Dosya" : "Code / File", p.Success)
         };
 
+        const int hudW = 162;
+        const int hudH = 148;
+        var x = Math.Max(14, _canvas.Width - hudW - 18);
+        var y = Math.Max(14, _canvas.Height - hudH - 18);
+        var cardRect = new RectangleF(x, y, hudW, hudH);
+
+        using (var path = RoundedDrawHelper.CreatePath(cardRect, 10f))
+        {
+            using var bg = new SolidBrush(Color.FromArgb(228, p.Sidebar));
+            using var border = new Pen(p.Border, 1f);
+            g.FillPath(bg, path);
+            g.DrawPath(border, path);
+        }
+
         using var legendFont = new Font("Segoe UI", 8.25f);
-        var x = 16;
-        var y = _canvas.Height - 28;
+        var rowY = y + 12;
         foreach (var (label, dot) in entries)
         {
             using var b = new SolidBrush(dot);
-            g.FillEllipse(b, x, y + 4, 8, 8);
-            var sz = TextRenderer.MeasureText(label, legendFont, Size.Empty, TextFormatFlags.NoPadding);
-            TextRenderer.DrawText(g, label, legendFont, new Point(x + 12, y), p.Muted, TextFormatFlags.NoPrefix);
-            x += sz.Width + 24;
+            g.FillEllipse(b, x + 14, rowY + 4, 8, 8);
+            TextRenderer.DrawText(g, label, legendFont, new Point(x + 28, rowY), p.Muted, TextFormatFlags.NoPrefix);
+            rowY += 22;
         }
+
+        using (var sep = new Pen(Color.FromArgb(110, p.Border), 1f))
+        {
+            g.DrawLine(sep, x + 12, rowY + 4, x + hudW - 12, rowY + 4);
+        }
+
+        var ctrlY = rowY + 12;
+        _btnZoomOutRect = new RectangleF(x + 12, ctrlY, 24, 22);
+        var pctRect = new Rectangle(x + 38, ctrlY, 44, 22);
+        _btnZoomInRect = new RectangleF(x + 84, ctrlY, 24, 22);
+        _btnZoomFitRect = new RectangleF(x + 114, ctrlY, 36, 22);
+
+        using var ctrlFont = new Font("Segoe UI Semibold", 8f);
+        foreach (var (btnRect, txt) in new[] { (_btnZoomOutRect, "−"), (_btnZoomInRect, "+"), (_btnZoomFitRect, "Fit") })
+        {
+            using var bPath = RoundedDrawHelper.CreatePath(btnRect, 5f);
+            using var bFill = new SolidBrush(p.Card);
+            using var bPen = new Pen(p.Border, 1f);
+            g.FillPath(bFill, bPath);
+            g.DrawPath(bPen, bPath);
+            TextRenderer.DrawText(g, txt, ctrlFont, Rectangle.Round(btnRect), p.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
+
+        TextRenderer.DrawText(g, $"{(int)Math.Round(_zoom * 100)}%", ctrlFont, pctRect, p.Muted, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
     }
 
     private void OnCanvasMouseDown(object? sender, MouseEventArgs e)
     {
         if (e.Button != MouseButtons.Left)
         {
+            return;
+        }
+
+        if (_btnZoomOutRect.Contains(e.Location))
+        {
+            _zoom = Math.Clamp(_zoom * 0.86f, 0.45f, 2.2f);
+            _canvas.Invalidate();
+            return;
+        }
+
+        if (_btnZoomInRect.Contains(e.Location))
+        {
+            _zoom = Math.Clamp(_zoom * 1.15f, 0.45f, 2.2f);
+            _canvas.Invalidate();
+            return;
+        }
+
+        if (_btnZoomFitRect.Contains(e.Location))
+        {
+            FitToCanvas();
+            _canvas.Invalidate();
             return;
         }
 

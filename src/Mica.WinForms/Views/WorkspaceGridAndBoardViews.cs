@@ -331,21 +331,22 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _topBar.Controls.Add(_lblHint);
 
         _gridHost = new Panel { Dock = DockStyle.Fill, Padding = new Padding(12) };
+        _gridHost.Resize += (_, _) => UpdateResponsiveTileSize();
         _grid = new GridControl { Dock = DockStyle.Fill };
         _tileView = new TileView(_grid);
         _grid.MainView = _tileView;
 
         _tileView.OptionsTiles.LayoutMode = TileViewLayoutMode.Kanban;
-        _tileView.OptionsTiles.ItemSize = new Size(236, 146);
+        _tileView.OptionsTiles.ItemSize = new Size(268, 148);
         _tileView.OptionsTiles.Padding = new Padding(10);
-        _tileView.OptionsTiles.IndentBetweenGroups = 12;
+        _tileView.OptionsTiles.IndentBetweenGroups = 14;
         _tileView.OptionsTiles.IndentBetweenItems = 10;
         _tileView.OptionsTiles.ShowGroupText = true;
         _tileView.OptionsKanban.GroupFooterButton.Visible = DefaultBoolean.False;
         _tileView.OptionsDragDrop.AllowDrag = true;
         _tileView.ItemDrop += OnTileItemDrop;
 
-        var colGroup = new GridColumn { FieldName = nameof(WorkspaceItemRow.TaskStatusText), Caption = "Stage", Visible = true };
+        var colGroup = new GridColumn { FieldName = nameof(WorkspaceItemRow.TaskStatusText), Caption = "Status", Visible = true };
         var colTitle = new GridColumn { FieldName = nameof(WorkspaceItemRow.Title), Caption = " ", Visible = true };
         var colPreview = new GridColumn { FieldName = nameof(WorkspaceItemRow.Preview), Caption = " ", Visible = true };
         var colMeta = new GridColumn { FieldName = nameof(WorkspaceItemRow.PriorityText), Caption = " ", Visible = true };
@@ -445,9 +446,10 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
             e.Item.Elements[3].Text = row.IsTaskEnabled ? row.PriorityText : "Note";
             e.Item.Elements[3].Appearance.Normal.ForeColor = badgeFg;
             e.Item.Elements[3].Appearance.Normal.BackColor = Color.FromArgb(36, badgeFg);
+            var shortDate = MicaFormat.ShortDate(row.UpdatedAtUtc, _loc?.CurrentLanguage);
             e.Item.Elements[4].Text = row.FileCount > 0
-                ? $"{row.FileCount} file · {row.UpdatedAtUtc.ToLocalTime():MMM dd}"
-                : row.UpdatedAtUtc.ToLocalTime().ToString("MMM dd");
+                ? $"{row.FileCount} file · {shortDate}"
+                : shortDate;
         };
 
         _tileView.FocusedRowChanged += (_, _) =>
@@ -475,6 +477,37 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         Controls.Add(_gridHost);
         Controls.Add(_topDivider);
         Controls.Add(_topBar);
+    }
+
+    private void UpdateResponsiveTileSize()
+    {
+        if (_gridHost.Width < 300)
+        {
+            return;
+        }
+
+        // Fill wide / 1920px screens evenly across all 4 Kanban columns without awkward empty side voids.
+        var available = _gridHost.ClientSize.Width - 24;
+        var colCount = 4;
+        var cardW = Math.Clamp((available - (colCount * 22) - ((colCount - 1) * 14)) / colCount, 240, 380);
+        if (_tileView.OptionsTiles.ItemSize.Width == cardW)
+        {
+            return;
+        }
+
+        _tileView.BeginUpdate();
+        try
+        {
+            _tileView.OptionsTiles.ItemSize = new Size(cardW, 148);
+            var textW = Math.Max(180, cardW - 28);
+            _elTitle.Width = textW;
+            _elPreview.Width = textW;
+            _elMeta.Width = Math.Max(100, cardW - 104);
+        }
+        finally
+        {
+            _tileView.EndUpdate();
+        }
     }
 
     public WorkspaceViewMode ViewMode => WorkspaceViewMode.Board;
