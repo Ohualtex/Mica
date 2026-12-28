@@ -61,7 +61,7 @@ public sealed class MainForm : XtraForm
 
     // Left Sidebar
     private readonly Panel _leftSidebar;
-    private readonly Panel _leftDivider;
+    private readonly MicaSplitter _leftDivider;
     private readonly Panel _leftIconsDivider;
     private readonly MicaIconButton _btnMiniNewNote;
     private readonly MicaIconButton _btnMiniNewSpace;
@@ -98,7 +98,7 @@ public sealed class MainForm : XtraForm
     private readonly GraphViewControl _graphView;
     private readonly IWorkspaceView[] _allViews;
 
-    private readonly Panel _rightDivider;
+    private readonly MicaSplitter _rightDivider;
     private readonly Panel _rightInspectorHost;
     private readonly ContextAndAiPanel _contextPanel;
 
@@ -229,7 +229,7 @@ public sealed class MainForm : XtraForm
 
         // --- 268px Calm Left Sidebar ---
         _leftSidebar = new Panel { Dock = DockStyle.Left, Width = 268, Padding = new Padding(10, 10, 10, 8) };
-        _leftDivider = new Panel { Dock = DockStyle.Left, Width = 1 };
+        _leftDivider = new MicaSplitter { Dock = DockStyle.Left, Width = 5, MinSize = 190, MinExtra = 320 };
 
         var leftLayout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 7 };
         leftLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
@@ -487,7 +487,7 @@ public sealed class MainForm : XtraForm
         _viewHost.Controls.Add(_editorView);
 
         // --- Right Collapsible Inspector (HIDDEN BY DEFAULT!) ---
-        _rightDivider = new Panel { Dock = DockStyle.Right, Width = 1, Visible = false };
+        _rightDivider = new MicaSplitter { Dock = DockStyle.Right, Width = 5, MinSize = 280, MinExtra = 360, Visible = false };
         _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 376, Visible = false };
         _contextPanel = new ContextAndAiPanel(_context);
         _contextPanel.WorkspaceMutated += async (_, _) => await RefreshWorkspaceAsync();
@@ -1127,7 +1127,7 @@ public sealed class MainForm : XtraForm
         {
             foreach (var item in _context.CodebaseInspector.ScanDirectoryTree(dir.OriginalPath))
             {
-                if (item.IsDirectory)
+                if (item.IsDirectory || _context.CodebaseInspector.IsBinaryExtension(item.Extension))
                 {
                     continue;
                 }
@@ -1871,10 +1871,13 @@ public sealed class MainForm : XtraForm
         _viewHost.BackColor = p.Canvas;
         _rightInspectorHost.BackColor = p.Sidebar;
 
-        foreach (var div in new[] { _topDivider, _leftDivider, _leftIconsDivider, _spacesHeaderDivider, _leftFooterDivider, _rightDivider })
+        foreach (var div in new[] { _topDivider, _leftIconsDivider, _spacesHeaderDivider, _leftFooterDivider })
         {
             div.BackColor = p.Border;
         }
+
+        _leftDivider.ApplyTheme(p);
+        _rightDivider.ApplyTheme(p);
 
         _picBrandCrystal.Image?.Dispose();
         _picBrandCrystal.Image = MicaIcons.Render(MicaGlyph.CrystalLogo, p.Accent, 20, p.Accent);

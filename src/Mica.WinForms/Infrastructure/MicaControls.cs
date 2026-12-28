@@ -640,6 +640,13 @@ public sealed class MicaButton : Control, IButtonControl
                 break;
         }
 
+        if (!Enabled)
+        {
+            fill = _kind == MicaButtonKind.Ghost ? Color.Transparent : Color.FromArgb(115, _palette.Card);
+            border = _kind == MicaButtonKind.Ghost ? Color.Transparent : Color.FromArgb(95, _palette.Border);
+            fg = Color.FromArgb(120, _palette.Muted);
+        }
+
         using (var path = RoundedDrawHelper.CreatePath(rect, _cornerRadius))
         {
             if (fill != Color.Transparent)
@@ -817,6 +824,7 @@ public sealed class MicaRoundedBox : Panel
     private bool _focused;
     private int _cornerRadius = 6;
     private Color? _fillOverride;
+    private Color? _borderOverride;
 
     public MicaRoundedBox()
     {
@@ -858,6 +866,13 @@ public sealed class MicaRoundedBox : Panel
         set { _fillOverride = value; Invalidate(); }
     }
 
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color? BorderOverride
+    {
+        get => _borderOverride;
+        set { _borderOverride = value; Invalidate(); }
+    }
+
     public void ApplyTheme(MicaPalette palette)
     {
         _palette = palette;
@@ -878,7 +893,7 @@ public sealed class MicaRoundedBox : Panel
         }
 
         var fill = _fillOverride ?? _palette.Card;
-        var border = _focused ? _palette.Accent : _palette.Border;
+        var border = _focused ? _palette.Accent : (_borderOverride ?? _palette.Border);
 
         using var path = RoundedDrawHelper.CreatePath(rect, _cornerRadius);
         using (var brush = new SolidBrush(fill))
@@ -886,7 +901,7 @@ public sealed class MicaRoundedBox : Panel
             g.FillPath(brush, path);
         }
 
-        using var pen = new Pen(border, 1f);
+        using var pen = new Pen(border, _focused ? 1.5f : 1f);
         g.DrawPath(pen, path);
     }
 }
@@ -946,5 +961,186 @@ public sealed class MicaSegmentHost : FlowLayoutPanel
 
         using var pen = new Pen(_palette.Border, 1f);
         g.DrawPath(pen, path);
+    }
+}
+
+/// <summary>
+/// Sleek Crystal Charcoal panel divider with violet hover glow and centered grip lines replacing plain WinForms splitters.
+/// </summary>
+public sealed class MicaSplitter : Splitter
+{
+    private MicaPalette _palette = MicaPalette.CrystalCharcoalDark;
+    private bool _hovered;
+    private bool _dragging;
+
+    public MicaSplitter()
+    {
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.UserPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.ResizeRedraw,
+            true);
+        Width = 5;
+        Height = 5;
+    }
+
+    public void ApplyTheme(MicaPalette palette)
+    {
+        _palette = palette;
+        BackColor = palette.Canvas;
+        Invalidate();
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        _hovered = true;
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _hovered = false;
+        Invalidate();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        _dragging = true;
+        Invalidate();
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        _dragging = false;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(_palette.Canvas);
+
+        var isHorizontal = Dock is DockStyle.Top or DockStyle.Bottom;
+        var active = _hovered || _dragging;
+        var lineColor = active ? _palette.Accent : Color.FromArgb(145, _palette.Border);
+
+        if (isHorizontal)
+        {
+            var midY = Height / 2f;
+            using var linePen = new Pen(lineColor, active ? 1.5f : 1f);
+            g.DrawLine(linePen, 0, midY, Width, midY);
+
+            var gripW = 28f;
+            var gx = (Width - gripW) / 2f;
+            using var gripPen = new Pen(active ? _palette.Accent : _palette.Muted, 1.25f);
+            g.DrawLine(gripPen, gx, midY - 1.5f, gx + gripW, midY - 1.5f);
+            g.DrawLine(gripPen, gx, midY + 1.5f, gx + gripW, midY + 1.5f);
+        }
+        else
+        {
+            var midX = Width / 2f;
+            using var linePen = new Pen(lineColor, active ? 1.5f : 1f);
+            g.DrawLine(linePen, midX, 0, midX, Height);
+
+            var gripH = 28f;
+            var gy = (Height - gripH) / 2f;
+            using var gripPen = new Pen(active ? _palette.Accent : _palette.Muted, 1.25f);
+            g.DrawLine(gripPen, midX - 1.5f, gy, midX - 1.5f, gy + gripH);
+            g.DrawLine(gripPen, midX + 1.5f, gy, midX + 1.5f, gy + gripH);
+        }
+    }
+}
+
+/// <summary>
+/// Rounded card container for inspector sections, detached banners, and dialog callouts.
+/// </summary>
+public sealed class MicaCardPanel : Panel
+{
+    private MicaPalette _palette = MicaPalette.CrystalCharcoalDark;
+    private int _cornerRadius = 8;
+    private Color? _fillOverride;
+    private Color? _borderOverride;
+
+    public MicaCardPanel()
+    {
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.UserPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.ResizeRedraw,
+            true);
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int CornerRadius
+    {
+        get => _cornerRadius;
+        set { _cornerRadius = value; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color? FillOverride
+    {
+        get => _fillOverride;
+        set { _fillOverride = value; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color? BorderOverride
+    {
+        get => _borderOverride;
+        set { _borderOverride = value; Invalidate(); }
+    }
+
+    public void ApplyTheme(MicaPalette palette)
+    {
+        _palette = palette;
+        BackColor = _fillOverride ?? palette.Card;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Parent?.BackColor ?? _palette.Sidebar);
+
+        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        if (rect.Width <= 4 || rect.Height <= 4)
+        {
+            return;
+        }
+
+        using var path = RoundedDrawHelper.CreatePath(rect, _cornerRadius);
+        using (var brush = new SolidBrush(_fillOverride ?? _palette.Card))
+        {
+            g.FillPath(brush, path);
+        }
+
+        using var pen = new Pen(_borderOverride ?? _palette.Border, 1f);
+        g.DrawPath(pen, path);
+    }
+}
+
+/// <summary>
+/// Language-aware short date formatter so English UI never leaks Turkish OS month names (e.g. "Ara 28").
+/// </summary>
+public static class MicaFormat
+{
+    private static readonly System.Globalization.CultureInfo EnCulture = System.Globalization.CultureInfo.GetCultureInfo("en-US");
+    private static readonly System.Globalization.CultureInfo TrCulture = System.Globalization.CultureInfo.GetCultureInfo("tr-TR");
+
+    public static string ShortDate(DateTime dateTime, string? language)
+    {
+        var local = dateTime.Kind == DateTimeKind.Utc ? dateTime.ToLocalTime() : dateTime;
+        return string.Equals(language, "tr", StringComparison.OrdinalIgnoreCase)
+            ? local.ToString("dd MMM", TrCulture)
+            : local.ToString("MMM dd", EnCulture);
     }
 }
