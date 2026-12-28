@@ -109,6 +109,7 @@ public sealed class MainForm : XtraForm
     private NavScope _activeScope = NavScope.AllItems;
     private Guid? _activeSpaceId;
     private Guid? _selectedItemId;
+    private bool _allTabsClosed;
     private WorkspaceViewMode _activeViewMode = WorkspaceViewMode.Editor;
     private bool _suppressNavEvents;
     private Guid? _contextMenuSpaceId;
@@ -647,6 +648,7 @@ public sealed class MainForm : XtraForm
             _forwardStack.Clear();
         }
 
+        _allTabsClosed = false;
         _selectedItemId = itemId;
         if (!_openTabIds.Contains(itemId))
         {
@@ -685,6 +687,7 @@ public sealed class MainForm : XtraForm
             target.Add(_selectedItemId.Value);
         }
 
+        _allTabsClosed = false;
         _selectedItemId = nextId;
         await SwitchViewAsync(WorkspaceViewMode.Editor);
     }
@@ -789,7 +792,7 @@ public sealed class MainForm : XtraForm
         {
             _selectedItemId = items.FirstOrDefault()?.Id;
         }
-        else if (!_selectedItemId.HasValue && items.Count > 0)
+        else if (!_selectedItemId.HasValue && !_allTabsClosed && items.Count > 0)
         {
             _selectedItemId = items[0].Id;
         }
@@ -907,10 +910,16 @@ public sealed class MainForm : XtraForm
                 lblClose.Appearance.Options.UseTextOptions = true;
                 lblClose.Click += async (_, _) =>
                 {
+                    _editorView.FlushPendingSave();
                     _openTabIds.Remove(tabId);
-                    if (_selectedItemId == tabId)
+                    if (_openTabIds.Count == 0)
                     {
-                        _selectedItemId = _openTabIds.LastOrDefault() == Guid.Empty ? null : _openTabIds.LastOrDefault();
+                        _selectedItemId = null;
+                        _allTabsClosed = true;
+                    }
+                    else if (_selectedItemId == tabId)
+                    {
+                        _selectedItemId = _openTabIds[^1];
                     }
 
                     await RefreshWorkspaceAsync();
