@@ -79,7 +79,9 @@ public sealed class ContextAndAiPanel : XtraUserControl
     private readonly LabelControl _lblCodeHint;
     private readonly ListBoxControl _lstCodeTree;
     private readonly LabelControl _lblCodePreviewMeta;
+    private readonly FlowLayoutPanel _codeSymbolsPanel;
     private readonly RichTextBox _rtfCodePreview;
+    private IReadOnlyList<CodeSymbolEntry> _currentSymbols = [];
     private List<CodeTreeEntry> _codeEntries = [];
     private CodeTreeEntry? _selectedCodeEntry;
     private bool _suppressRepoSelection;
@@ -181,14 +183,15 @@ public sealed class ContextAndAiPanel : XtraUserControl
             Dock = DockStyle.Fill,
             Padding = new Padding(10),
             ColumnCount = 1,
-            RowCount = 6
+            RowCount = 7
         };
         codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        codeLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 48f));
+        codeLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 46f));
         codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        codeLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 52f));
+        codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        codeLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 54f));
 
         _cmbRepoFolders = new ComboBoxEdit { Dock = DockStyle.Fill };
         _cmbRepoFolders.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
@@ -222,6 +225,14 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
         _lblCodePreviewMeta = new LabelControl { Dock = DockStyle.Fill, Margin = new Padding(0, 6, 0, 4) };
         _lblCodePreviewMeta.Appearance.Font = new Font("Segoe UI Semibold", 8.5f);
+        _codeSymbolsPanel = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            WrapContents = true,
+            Margin = new Padding(0, 0, 0, 4),
+            Visible = false
+        };
         _rtfCodePreview = new RichTextBox
         {
             Dock = DockStyle.Fill,
@@ -237,7 +248,8 @@ public sealed class ContextAndAiPanel : XtraUserControl
         codeLayout.Controls.Add(_lblCodeHint, 0, 2);
         codeLayout.Controls.Add(_lstCodeTree, 0, 3);
         codeLayout.Controls.Add(_lblCodePreviewMeta, 0, 4);
-        codeLayout.Controls.Add(_rtfCodePreview, 0, 5);
+        codeLayout.Controls.Add(_codeSymbolsPanel, 0, 5);
+        codeLayout.Controls.Add(_rtfCodePreview, 0, 6);
         _tabCodebase.Controls.Add(codeLayout);
 
         // --- Tab 3: AI Assistant (BYOK) ---
@@ -332,6 +344,8 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
         _rtfCodePreview.BackColor = p.Canvas;
         _rtfCodePreview.ForeColor = p.Text;
+        _codeSymbolsPanel.BackColor = p.Sidebar;
+        RenderCodeSymbols(_currentSymbols);
 
         theme.StyleComboBox(_cmbAvailableSpaces, p.Card);
         theme.StyleComboBox(_cmbRepoFolders, p.Card);
@@ -735,6 +749,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _selectedCodeEntry = null;
         _btnCreateLinkedTask.Enabled = false;
         _btnInsertRef.Enabled = false;
+        RenderCodeSymbols([]);
 
         if (_cmbRepoFolders.SelectedItem is not RepoFolderChoice choice)
         {
@@ -806,23 +821,128 @@ public sealed class ContextAndAiPanel : XtraUserControl
         if (entry.IsDirectory)
         {
             _lblCodePreviewMeta.Text = $"{entry.RelativePath}/";
+            RenderCodeSymbols([]);
             _rtfCodePreview.Text = $"Directory: {entry.FullPath}";
             return;
         }
 
-        var preview = _context.CodebaseInspector.ReadCodePreview(entry.FullPath);
+        PreviewFileFromPath(entry.FullPath);
+    }
+
+    public void FocusCodeFile(string filePath, int? lineNumber = null)
+    {
+        _tabs.SelectedTabPage = _tabCodebase;
+
+        for (var i = 0; i < _cmbRepoFolders.Properties.Items.Count; i++)
+        {
+            if (_cmbRepoFolders.Properties.Items[i] is RepoFolderChoice choice &&
+                filePath.StartsWith(choice.RootPath, StringComparison.OrdinalIgnoreCase))
+            {
+                if (_cmbRepoFolders.SelectedIndex != i)
+                {
+                    _cmbRepoFolders.SelectedIndex = i;
+                }
+                break;
+            }
+        }
+
+        var idx = _codeEntries.FindIndex(e => string.Equals(e.FullPath, filePath, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0)
+        {
+            _lstCodeTree.SelectedIndex = idx;
+            _lstCodeTree.MakeItemVisible(idx);
+        }
+        else if (File.Exists(filePath))
+        {
+            PreviewFileFromPath(filePath);
+        }
+
+        if (lineNumber.HasValue)
+        {
+            JumpToCodeLine(lineNumber.Value);
+        }
+    }
+
+    private void PreviewFileFromPath(string filePath)
+    {
+        var preview = _context.CodebaseInspector.ReadCodePreview(filePath);
         if (preview.IsBinary)
         {
             _lblCodePreviewMeta.Text = $"{preview.FileName} · Binary";
+            RenderCodeSymbols([]);
             _rtfCodePreview.Text = "Binary file preview is skipped. Use 'VS Code' or 'Open' to launch externally.";
             return;
         }
 
         var symbols = _context.CodebaseInspector.ExtractSymbols(preview);
-        var symSuffix = symbols.Count > 0 ? $" · {symbols.Count} symbols ({string.Join(", ", symbols.Take(3).Select(s => s.Name))})" : string.Empty;
+        RenderCodeSymbols(symbols);
+        var symSuffix = symbols.Count > 0 ? $" · {symbols.Count} {_context.Localization.GetString("Code.Symbols")}" : string.Empty;
         var truncSuffix = preview.IsTruncated ? " (400 lines)" : string.Empty;
         _lblCodePreviewMeta.Text = $"{preview.FileName} · {preview.Language} · {preview.TotalLineCount}L{symSuffix}{truncSuffix}";
         _rtfCodePreview.Rtf = MarkdownRtfRenderer.RenderSyntaxRtf(preview.Lines, _context.Theme.Current);
+    }
+
+    private void RenderCodeSymbols(IReadOnlyList<CodeSymbolEntry> symbols)
+    {
+        _currentSymbols = symbols;
+        _codeSymbolsPanel.SuspendLayout();
+        try
+        {
+            foreach (Control ctrl in _codeSymbolsPanel.Controls)
+            {
+                ctrl.Dispose();
+            }
+
+            _codeSymbolsPanel.Controls.Clear();
+            if (symbols.Count == 0)
+            {
+                _codeSymbolsPanel.Visible = false;
+                return;
+            }
+
+            var p = _context.Theme.Current;
+            _codeSymbolsPanel.Visible = true;
+            foreach (var sym in symbols.Take(10))
+            {
+                var lineNo = sym.LineNumber;
+                var chip = new Label
+                {
+                    AutoSize = true,
+                    Text = $"{sym.Kind} {sym.Name} :{lineNo}",
+                    Font = new Font("Segoe UI Semibold", 7.75f),
+                    ForeColor = p.Accent,
+                    BackColor = p.Card,
+                    Padding = new Padding(6, 2, 6, 2),
+                    Margin = new Padding(0, 0, 5, 4),
+                    Cursor = Cursors.Hand
+                };
+                chip.Click += (_, _) => JumpToCodeLine(lineNo);
+                _codeSymbolsPanel.Controls.Add(chip);
+            }
+        }
+        finally
+        {
+            _codeSymbolsPanel.ResumeLayout();
+        }
+    }
+
+    private void JumpToCodeLine(int lineNumber)
+    {
+        var lines = _rtfCodePreview.Lines;
+        if (lines.Length == 0)
+        {
+            return;
+        }
+
+        var targetLine = Math.Clamp(lineNumber - 1, 0, lines.Length - 1);
+        var charIdx = _rtfCodePreview.GetFirstCharIndexFromLine(targetLine);
+        if (charIdx >= 0)
+        {
+            _rtfCodePreview.SelectionStart = charIdx;
+            _rtfCodePreview.SelectionLength = lines[targetLine].Length;
+            _rtfCodePreview.ScrollToCaret();
+            _rtfCodePreview.Focus();
+        }
     }
 
     private async Task AttachCodeFolderAsync()

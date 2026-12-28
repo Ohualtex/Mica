@@ -752,11 +752,13 @@ public sealed class MainForm : XtraForm
         _editorView.FlushPendingSave();
         var items = await _context.Items.ListAllAsync();
         var spaces = await _context.Spaces.ListAllAsync();
+        var extraEntries = await BuildCodeQuickEntriesAsync();
         using var dlg = new QuickSwitcherDialog(
             items,
             spaces,
             _context.Theme,
-            _context.Localization.GetString("Action.SearchPlaceholder"));
+            _context.Localization.GetString("Action.SearchPlaceholder"),
+            extraEntries);
 
         if (dlg.ShowDialog(this) != DialogResult.OK || dlg.SelectedEntry is null)
         {
@@ -773,6 +775,18 @@ public sealed class MainForm : XtraForm
                 _activeScope = NavScope.Space;
                 _activeSpaceId = dlg.SelectedEntry.TargetId;
                 await RefreshWorkspaceAsync();
+                break;
+
+            case QuickSwitcherDialog.QuickActionKind.OpenCodeFile or QuickSwitcherDialog.QuickActionKind.OpenCodeSymbol
+                when !string.IsNullOrWhiteSpace(dlg.SelectedEntry.TargetPath):
+                if (!_rightInspectorHost.Visible)
+                {
+                    _rightInspectorHost.Visible = true;
+                    _rightDivider.Visible = true;
+                    UpdateViewToggleIcons();
+                    await _contextPanel.RefreshAsync(await LoadSelectedDetailedAsync(), _activeSpaceId);
+                }
+                _contextPanel.FocusCodeFile(dlg.SelectedEntry.TargetPath, dlg.SelectedEntry.LineNumber);
                 break;
 
             case QuickSwitcherDialog.QuickActionKind.CreateNote:
@@ -834,6 +848,11 @@ public sealed class MainForm : XtraForm
         else
         {
             activeView.BindItems(rows, selectedDetailed);
+            if (activeView == _editorView)
+            {
+                var allWorkspaceItems = await _context.Items.ListAllAsync();
+                _editorView.SetBacklinks(ComputeBacklinks(allWorkspaceItems, selectedDetailed));
+            }
         }
 
         await UpdateBreadcrumbAsync();
@@ -864,38 +883,56 @@ public sealed class MainForm : XtraForm
                 }
 
                 var isActive = _selectedItemId == tabId;
+                var titleText = item.Title.Length > 20 ? item.Title[..18] + ".." : item.Title;
+                using var tabFont = new Font("Segoe UI", 8.5f, isActive ? FontStyle.Bold : FontStyle.Regular);
+                var measuredWidth = TextRenderer.MeasureText(titleText, tabFont, Size.Empty, TextFormatFlags.NoPadding).Width;
+
                 var pill = new Panel
                 {
-                    Height = 28,
-                    AutoSize = true,
-                    Padding = new Padding(8, 3, 6, 3),
-                    Margin = new Padding(0, 0, 4, 0),
-                    BackColor = isActive ? p.Canvas : p.Sidebar,
+                    Size = new Size(Math.Clamp(measuredWidth + 36, 74, 184), 28),
+                    Padding = new Padding(10, 0, 6, 0),
+                    Margin = new Padding(0, 1, 5, 0),
+                    BackColor = isActive ? p.Canvas : p.Card,
                     Cursor = Cursors.Hand
                 };
+                pill.Paint += (_, e) =>
+                {
+                    e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    var rect = new RectangleF(0.5f, 0.5f, pill.Width - 1.5f, pill.Height - 1.5f);
+                    using var path = RoundedDrawHelper.CreatePath(rect, 7f);
+                    using var borderPen = new Pen(isActive ? Color.FromArgb(180, p.Accent) : p.Border, 1f);
+                    e.Graphics.DrawPath(borderPen, path);
+                };
 
-                var titleText = item.Title.Length > 20 ? item.Title[..18] + ".." : item.Title;
                 var lblTitle = new LabelControl
                 {
                     Text = titleText,
-                    Dock = DockStyle.Left,
-                    Padding = new Padding(0, 2, 6, 0),
+                    Dock = DockStyle.Fill,
+                    AutoSizeMode = LabelAutoSizeMode.None,
                     Cursor = Cursors.Hand
                 };
                 lblTitle.Appearance.Font = new Font("Segoe UI", 8.5f, isActive ? FontStyle.Bold : FontStyle.Regular);
                 lblTitle.Appearance.ForeColor = isActive ? p.Text : p.Muted;
+                lblTitle.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
+                lblTitle.Appearance.TextOptions.Trimming = DevExpress.Utils.Trimming.EllipsisCharacter;
+                lblTitle.Appearance.Options.UseFont = true;
                 lblTitle.Appearance.Options.UseForeColor = true;
+                lblTitle.Appearance.Options.UseTextOptions = true;
                 lblTitle.Click += async (_, _) => await NavigateToItemAsync(tabId, recordHistory: true);
 
                 var lblClose = new LabelControl
                 {
                     Text = "×",
                     Dock = DockStyle.Right,
-                    Padding = new Padding(2, 2, 2, 0),
+                    Width = 18,
+                    AutoSizeMode = LabelAutoSizeMode.None,
                     Cursor = Cursors.Hand
                 };
                 lblClose.Appearance.ForeColor = p.Muted;
+                lblClose.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
+                lblClose.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
                 lblClose.Appearance.Options.UseForeColor = true;
+                lblClose.Appearance.Options.UseTextOptions = true;
                 lblClose.Click += async (_, _) =>
                 {
                     _openTabIds.Remove(tabId);
@@ -1056,7 +1093,9 @@ public sealed class MainForm : XtraForm
         if (_activeViewMode == WorkspaceViewMode.Editor)
         {
             var items = await QueryCurrentScopeItemsAsync();
+            var allWorkspaceItems = await _context.Items.ListAllAsync();
             _editorView.BindItems(items.Select(WorkspaceItemRow.FromEntity).ToList(), selectedDetailed);
+            _editorView.SetBacklinks(ComputeBacklinks(allWorkspaceItems, selectedDetailed));
         }
 
         await RenderTabStripAsync();
@@ -1064,6 +1103,99 @@ public sealed class MainForm : XtraForm
         {
             await _contextPanel.RefreshAsync(selectedDetailed, _activeSpaceId);
         }
+    }
+
+    private IReadOnlyList<(Guid Id, string Title)> ComputeBacklinks(
+        IReadOnlyList<WorkspaceItem> allItems,
+        WorkspaceItem? selectedItem)
+    {
+        if (selectedItem is null || string.IsNullOrWhiteSpace(selectedItem.Title))
+        {
+            return [];
+        }
+
+        var result = new List<(Guid Id, string Title)>();
+        foreach (var other in allItems)
+        {
+            if (other.Id == selectedItem.Id || other.IsDeleted || string.IsNullOrWhiteSpace(other.ContentMarkdown))
+            {
+                continue;
+            }
+
+            var links = _context.CodebaseInspector.ExtractWikiLinks(other.ContentMarkdown);
+            if (links.Any(l => l.TargetTitle.Equals(selectedItem.Title, StringComparison.OrdinalIgnoreCase)))
+            {
+                result.Add((other.Id, other.Title));
+            }
+        }
+
+        return result.OrderBy(b => b.Title).ToList();
+    }
+
+    private async Task<List<QuickSwitcherDialog.QuickEntry>> BuildCodeQuickEntriesAsync()
+    {
+        var entries = new List<QuickSwitcherDialog.QuickEntry>();
+        var allLinks = await _context.FileLinks.ListAllAsync();
+        var repoDirs = allLinks
+            .Where(l => l.IsDirectory && Directory.Exists(l.OriginalPath))
+            .DistinctBy(l => l.OriginalPath, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        var fileCount = 0;
+        var symbolFiles = 0;
+        foreach (var dir in repoDirs)
+        {
+            foreach (var item in _context.CodebaseInspector.ScanDirectoryTree(dir.OriginalPath))
+            {
+                if (item.IsDirectory)
+                {
+                    continue;
+                }
+
+                if (fileCount++ < 120)
+                {
+                    entries.Add(new QuickSwitcherDialog.QuickEntry(
+                        QuickSwitcherDialog.QuickActionKind.OpenCodeFile,
+                        null,
+                        item.Name,
+                        $"Code · {item.RelativePath}",
+                        item.FullPath));
+                }
+
+                if (symbolFiles < 40 && IsSymbolIndexable(item.FullPath))
+                {
+                    symbolFiles++;
+                    var preview = _context.CodebaseInspector.ReadCodePreview(item.FullPath);
+                    if (!preview.IsBinary)
+                    {
+                        foreach (var sym in _context.CodebaseInspector.ExtractSymbols(preview).Take(6))
+                        {
+                            entries.Add(new QuickSwitcherDialog.QuickEntry(
+                                QuickSwitcherDialog.QuickActionKind.OpenCodeSymbol,
+                                null,
+                                $"{sym.Kind} {sym.Name}",
+                                $"{item.Name}:{sym.LineNumber}",
+                                item.FullPath,
+                                sym.LineNumber));
+                        }
+                    }
+                }
+            }
+        }
+
+        return entries;
+    }
+
+    private static bool IsSymbolIndexable(string path)
+    {
+        var ext = Path.GetExtension(path);
+        return ext.Equals(".cs", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".ts", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".tsx", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".js", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".py", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".go", StringComparison.OrdinalIgnoreCase) ||
+               ext.Equals(".rs", StringComparison.OrdinalIgnoreCase);
     }
 
     private async Task<WorkspaceItem?> LoadSelectedDetailedAsync()

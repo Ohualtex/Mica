@@ -15,13 +15,21 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
     {
         OpenItem,
         OpenSpace,
+        OpenCodeFile,
+        OpenCodeSymbol,
         CreateNote,
         LinkFile,
         LinkFolder,
         VerifyLinks
     }
 
-    public sealed record QuickEntry(QuickActionKind Kind, Guid? TargetId, string Title, string Subtitle)
+    public sealed record QuickEntry(
+        QuickActionKind Kind,
+        Guid? TargetId,
+        string Title,
+        string Subtitle,
+        string? TargetPath = null,
+        int? LineNumber = null)
     {
         public override string ToString()
             => string.IsNullOrWhiteSpace(Subtitle) ? Title : $"{Title}   —   {Subtitle}";
@@ -35,7 +43,8 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
         IReadOnlyList<WorkspaceItem> items,
         IReadOnlyList<Space> spaces,
         MicaThemeManager theme,
-        string placeholder)
+        string placeholder,
+        IEnumerable<QuickEntry>? extraEntries = null)
         : base(theme)
     {
         var p = theme.Current;
@@ -61,6 +70,11 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
         {
             var tagHint = item.IsTaskEnabled ? item.TaskStatus.ToString() : "Note";
             _allEntries.Add(new QuickEntry(QuickActionKind.OpenItem, item.Id, item.Title, tagHint));
+        }
+
+        if (extraEntries is not null)
+        {
+            _allEntries.AddRange(extraEntries);
         }
 
         var inner = new PanelControl
