@@ -238,14 +238,35 @@ public sealed class MicaThemeManager : IDisposable
     public void StyleTextEdit(TextEdit edit, Color? backColor = null, bool framed = true)
     {
         var p = Current;
+        var bg = backColor ?? p.Card;
+
+        if (edit.Parent is MicaRoundedBox box)
+        {
+            box.FillOverride = bg;
+            box.ApplyTheme(p);
+            edit.Properties.BorderStyle = BorderStyles.NoBorder;
+            edit.Properties.Appearance.BackColor = bg;
+            edit.Properties.Appearance.ForeColor = p.Text;
+            edit.Properties.Appearance.Options.UseBackColor = true;
+            edit.Properties.Appearance.Options.UseForeColor = true;
+            edit.Properties.Appearance.Options.UseBorderColor = false;
+            edit.Properties.AppearanceFocused.BackColor = bg;
+            edit.Properties.AppearanceFocused.ForeColor = p.Text;
+            edit.Properties.AppearanceFocused.Options.UseBackColor = true;
+            edit.Properties.AppearanceFocused.Options.UseForeColor = true;
+            edit.Properties.AppearanceFocused.Options.UseBorderColor = false;
+            edit.Properties.NullValuePromptShowForEmptyValue = true;
+            return;
+        }
+
         edit.Properties.BorderStyle = framed ? BorderStyles.Simple : BorderStyles.NoBorder;
-        edit.Properties.Appearance.BackColor = backColor ?? p.Card;
+        edit.Properties.Appearance.BackColor = bg;
         edit.Properties.Appearance.ForeColor = p.Text;
         edit.Properties.Appearance.BorderColor = p.Border;
         edit.Properties.Appearance.Options.UseBackColor = true;
         edit.Properties.Appearance.Options.UseForeColor = true;
         edit.Properties.Appearance.Options.UseBorderColor = framed;
-        edit.Properties.AppearanceFocused.BackColor = backColor ?? p.Card;
+        edit.Properties.AppearanceFocused.BackColor = bg;
         edit.Properties.AppearanceFocused.ForeColor = p.Text;
         edit.Properties.AppearanceFocused.BorderColor = p.Accent;
         edit.Properties.AppearanceFocused.Options.UseBackColor = true;
@@ -262,6 +283,19 @@ public sealed class MicaThemeManager : IDisposable
         memo.Properties.Appearance.ForeColor = p.Text;
         memo.Properties.Appearance.Options.UseBackColor = true;
         memo.Properties.Appearance.Options.UseForeColor = true;
+
+        if (memo.MaskBox is Control maskBox)
+        {
+            if (maskBox.IsHandleCreated)
+            {
+                MicaWindowChrome.ApplyScrollbarTheme(maskBox, p.IsDark);
+            }
+            else if (maskBox.Tag is not true)
+            {
+                maskBox.Tag = true;
+                maskBox.HandleCreated += (_, _) => MicaWindowChrome.ApplyScrollbarTheme(maskBox, Current.IsDark);
+            }
+        }
     }
 
     public void StyleListBox(BaseListBoxControl list, Color? backColor = null)

@@ -488,7 +488,7 @@ public sealed class MainForm : XtraForm
 
         // --- Right Collapsible Inspector (HIDDEN BY DEFAULT!) ---
         _rightDivider = new Panel { Dock = DockStyle.Right, Width = 1, Visible = false };
-        _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 408, Visible = false };
+        _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 376, Visible = false };
         _contextPanel = new ContextAndAiPanel(_context);
         _contextPanel.WorkspaceMutated += async (_, _) => await RefreshWorkspaceAsync();
         _contextPanel.ItemNavigationRequested += async (_, targetItemId) =>
@@ -1984,8 +1984,9 @@ public sealed class MainForm : XtraForm
     {
         Size = new Size(32, 32),
         Glyph = glyph,
-        IconSize = 17,
-        Margin = new Padding(0, 0, 3, 0)
+        IconSize = 16,
+        ShowFrame = true,
+        Margin = new Padding(0, 0, 4, 0)
     };
 
     private static MicaIconButton CreateTopIconButton(MicaGlyph glyph, int width, int height, int iconSize = 17) => new()
@@ -1993,6 +1994,7 @@ public sealed class MainForm : XtraForm
         Size = new Size(width, height),
         Glyph = glyph,
         IconSize = iconSize,
+        ShowFrame = true,
         Margin = new Padding(2, 0, 2, 0)
     };
 

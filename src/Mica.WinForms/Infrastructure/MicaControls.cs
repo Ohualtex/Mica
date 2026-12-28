@@ -323,6 +323,7 @@ public sealed class MicaIconButton : Control
     private MicaPalette _palette = MicaPalette.CrystalCharcoalDark;
     private MicaGlyph _glyph;
     private bool _isActive;
+    private bool _showFrame;
     private bool _isHovered;
     private bool _isPressed;
     private int _iconSize = 18;
@@ -355,6 +356,13 @@ public sealed class MicaIconButton : Control
     {
         get => _isActive;
         set { _isActive = value; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool ShowFrame
+    {
+        get => _showFrame;
+        set { _showFrame = value; Invalidate(); }
     }
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -420,14 +428,18 @@ public sealed class MicaIconButton : Control
         g.Clear(parentBg);
 
         var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
-        if (_isActive || _isHovered || _isPressed || !string.IsNullOrWhiteSpace(_badgeText))
+        if (_isActive || _isHovered || _isPressed || _showFrame || !string.IsNullOrWhiteSpace(_badgeText))
         {
             var fillColor = _isActive
-                ? (_palette.IsDark ? Color.FromArgb(40, _palette.Accent) : Color.FromArgb(24, _palette.Accent))
-                : (_isHovered || _isPressed ? _palette.CardHover : Color.Transparent);
+                ? (_palette.IsDark ? Color.FromArgb(44, _palette.Accent) : Color.FromArgb(26, _palette.Accent))
+                : (_isHovered || _isPressed
+                    ? _palette.CardHover
+                    : (_showFrame ? Color.FromArgb(_palette.IsDark ? 155 : 220, _palette.Card) : Color.Transparent));
             var borderColor = _isActive
-                ? Color.FromArgb(165, _palette.Accent)
-                : (_isHovered ? _palette.Border : Color.Transparent);
+                ? Color.FromArgb(175, _palette.Accent)
+                : (_isHovered
+                    ? Color.FromArgb(145, _palette.Accent)
+                    : (_showFrame ? Color.FromArgb(_palette.IsDark ? 140 : 180, _palette.Border) : Color.Transparent));
 
             using var path = RoundedDrawHelper.CreatePath(rect, 7f);
             if (fillColor != Color.Transparent)
@@ -793,5 +805,146 @@ public sealed class MicaTogglePill : Control
                 _isOn ? _palette.Text : _palette.Muted,
                 TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         }
+    }
+}
+
+/// <summary>
+/// Rounded 6px border host wrapping TextEdit/ComboBoxEdit/DateEdit inputs so DevExpress editors render without sharp 90-degree corners.
+/// </summary>
+public sealed class MicaRoundedBox : Panel
+{
+    private MicaPalette _palette = MicaPalette.CrystalCharcoalDark;
+    private bool _focused;
+    private int _cornerRadius = 6;
+    private Color? _fillOverride;
+
+    public MicaRoundedBox()
+    {
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.UserPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.ResizeRedraw,
+            true);
+        Padding = new Padding(8, 3, 6, 3);
+    }
+
+    public MicaRoundedBox(Control inner, int cornerRadius = 6, Padding? padding = null)
+        : this()
+    {
+        _cornerRadius = cornerRadius;
+        if (padding.HasValue)
+        {
+            Padding = padding.Value;
+        }
+
+        inner.Dock = DockStyle.Fill;
+        inner.Enter += (_, _) => { _focused = true; Invalidate(); };
+        inner.Leave += (_, _) => { _focused = false; Invalidate(); };
+        Controls.Add(inner);
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int CornerRadius
+    {
+        get => _cornerRadius;
+        set { _cornerRadius = value; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Color? FillOverride
+    {
+        get => _fillOverride;
+        set { _fillOverride = value; Invalidate(); }
+    }
+
+    public void ApplyTheme(MicaPalette palette)
+    {
+        _palette = palette;
+        BackColor = Parent?.BackColor ?? palette.Canvas;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Parent?.BackColor ?? _palette.Canvas);
+
+        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        if (rect.Width <= 4 || rect.Height <= 4)
+        {
+            return;
+        }
+
+        var fill = _fillOverride ?? _palette.Card;
+        var border = _focused ? _palette.Accent : _palette.Border;
+
+        using var path = RoundedDrawHelper.CreatePath(rect, _cornerRadius);
+        using (var brush = new SolidBrush(fill))
+        {
+            g.FillPath(brush, path);
+        }
+
+        using var pen = new Pen(border, 1f);
+        g.DrawPath(pen, path);
+    }
+}
+
+/// <summary>
+/// Rounded segmented track container wrapping mode switchers or floating toolbar groups cleanly.
+/// </summary>
+public sealed class MicaSegmentHost : FlowLayoutPanel
+{
+    private MicaPalette _palette = MicaPalette.CrystalCharcoalDark;
+    private int _cornerRadius = 8;
+
+    public MicaSegmentHost()
+    {
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.UserPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.ResizeRedraw,
+            true);
+        AutoSize = true;
+        WrapContents = false;
+        Padding = new Padding(4);
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int CornerRadius
+    {
+        get => _cornerRadius;
+        set { _cornerRadius = value; Invalidate(); }
+    }
+
+    public void ApplyTheme(MicaPalette palette)
+    {
+        _palette = palette;
+        BackColor = Parent?.BackColor ?? palette.Canvas;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Parent?.BackColor ?? _palette.Canvas);
+
+        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        if (rect.Width <= 4 || rect.Height <= 4)
+        {
+            return;
+        }
+
+        using var path = RoundedDrawHelper.CreatePath(rect, _cornerRadius);
+        using (var brush = new SolidBrush(_palette.Sidebar))
+        {
+            g.FillPath(brush, path);
+        }
+
+        using var pen = new Pen(_palette.Border, 1f);
+        g.DrawPath(pen, path);
     }
 }
