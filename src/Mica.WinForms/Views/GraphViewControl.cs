@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Text.Json;
 using DevExpress.XtraEditors;
 using Mica.Domain.Contracts;
 using Mica.Domain.Entities;
@@ -57,11 +58,21 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         }
     }
 
+    private sealed record SavedNodePos(float X, float Y);
+
+    private static readonly string LayoutFilePath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "Mica",
+        "graph_layout.json");
+
+    private readonly ToolTip _toolTip = new();
     private readonly Panel _topBar;
     private readonly Panel _topDivider;
     private readonly MicaSegmentHost _floatingToolbar;
     private readonly MicaIconButton _btnScopeToggle;
     private readonly MicaIconButton _btnFilesToggle;
+    private readonly MicaIconButton _btnEditLayout;
+    private readonly MicaIconButton _btnSaveLayout;
     private readonly MicaIconButton _btnRelayout;
     private readonly TextEdit _txtFilter;
     private readonly LabelControl _lblStats;
@@ -70,6 +81,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
 
     private readonly List<GraphNode> _nodes = [];
     private readonly List<GraphEdge> _edges = [];
+    private Dictionary<string, SavedNodePos> _savedPositions = [];
 
     private IReadOnlyList<Space> _spaces = [];
     private IReadOnlyList<SpaceRelation> _spaceRelations = [];
@@ -81,6 +93,8 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
     private ILocalizationService? _loc;
     private bool _scopeOnly;
     private bool _showFiles = true;
+    private bool _editMode;
+    private bool _layoutDirty;
 
     private float _zoom = 1.0f;
     private PointF _pan = new(0, 0);
@@ -103,9 +117,11 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
 
         var leftBar = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
         _floatingToolbar = new MicaSegmentHost { Padding = new Padding(4, 3, 4, 3), CornerRadius = 8, Margin = new Padding(0, 0, 12, 0) };
-        _btnScopeToggle = new MicaIconButton { Size = new Size(116, 26), BadgeText = "All Workspace", Margin = new Padding(0, 0, 4, 0) };
-        _btnFilesToggle = new MicaIconButton { Size = new Size(98, 26), BadgeText = "Files: On", IsActive = true, Margin = new Padding(0, 0, 4, 0) };
-        _btnRelayout = new MicaIconButton { Size = new Size(84, 26), BadgeText = "Relayout", Margin = new Padding(0, 0, 6, 0) };
+        _btnScopeToggle = new MicaIconButton { Size = new Size(30, 28), Glyph = MicaGlyph.AllItems, IconSize = 16, Margin = new Padding(0, 0, 3, 0) };
+        _btnFilesToggle = new MicaIconButton { Size = new Size(30, 28), Glyph = MicaGlyph.FileCode, IconSize = 16, IsActive = true, Margin = new Padding(0, 0, 3, 0) };
+        _btnEditLayout = new MicaIconButton { Size = new Size(30, 28), Glyph = MicaGlyph.NewNote, IconSize = 16, Margin = new Padding(0, 0, 3, 0) };
+        _btnSaveLayout = new MicaIconButton { Size = new Size(30, 28), Glyph = MicaGlyph.VerifyLinks, IconSize = 16, Visible = false, Margin = new Padding(0, 0, 3, 0) };
+        _btnRelayout = new MicaIconButton { Size = new Size(30, 28), Glyph = MicaGlyph.Backlink, IconSize = 16, Margin = new Padding(0, 0, 6, 0) };
 
         _btnScopeToggle.Click += (_, _) =>
         {
@@ -120,17 +136,39 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             UpdateHeaderLabels();
             RebuildGraph(relayout: true);
         };
+        _btnEditLayout.Click += (_, _) =>
+        {
+            _editMode = !_editMode;
+            _btnEditLayout.IsActive = _editMode;
+            if (_btnSaveLayout is not null) _btnSaveLayout.Visible = _editMode || _layoutDirty;
+            UpdateHeaderLabels();
+            _canvas.Invalidate();
+        };
+        _btnSaveLayout.Click += (_, _) =>
+        {
+            SaveCustomLayout();
+            _layoutDirty = false;
+            _editMode = false;
+            _btnEditLayout.IsActive = false;
+            if (_btnSaveLayout is not null) _btnSaveLayout.Visible = false;
+            UpdateHeaderLabels();
+            _canvas.Invalidate();
+        };
         _btnRelayout.Click += (_, _) =>
         {
+            _savedPositions.Clear();
+            TryDeleteSavedLayoutFile();
+            _layoutDirty = false;
             _zoom = 1.0f;
             _pan = new PointF(0, 0);
             RebuildGraph(relayout: true);
         };
 
         _txtFilter = new TextEdit { Font = new Font("Segoe UI", 8.75f) };
-        var filterBox = new MicaRoundedBox(_txtFilter, 6, new Padding(8, 3, 6, 2)) { Size = new Size(165, 26), Margin = new Padding(0) };
+        var filterBox = new MicaRoundedBox(_txtFilter, 6, new Padding(8, 4, 6, 3)) { Size = new Size(180, 28), Margin = new Padding(0) };
 
-        _floatingToolbar.Controls.AddRange([_btnScopeToggle, _btnFilesToggle, _btnRelayout, filterBox]);
+        _floatingToolbar.Controls.AddRange([_btnScopeToggle, _btnFilesToggle, _btnEditLayout, _btnSaveLayout, _btnRelayout, filterBox]);
+        LoadSavedLayout();
 
         _lblStats = new LabelControl { Padding = new Padding(2, 9, 0, 0) };
         _lblStats.Appearance.Font = new Font("Segoe UI Semibold", 8.75f);
@@ -212,6 +250,8 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
 
         _btnScopeToggle.ApplyTheme(p);
         _btnFilesToggle.ApplyTheme(p);
+        _btnEditLayout.ApplyTheme(p);
+        _btnSaveLayout.ApplyTheme(p);
         _btnRelayout.ApplyTheme(p);
         _floatingToolbar.ApplyTheme(p);
         theme.StyleTextEdit(_txtFilter, p.Card, framed: true);
@@ -228,22 +268,33 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
     {
         var tr = _loc?.CurrentLanguage == "tr";
         _btnScopeToggle.IsActive = _scopeOnly;
-        _btnScopeToggle.BadgeText = _scopeOnly
-            ? (tr ? "Aktif Kapsam" : "Active Scope")
-            : (tr ? "Tüm Çalışma Alanı" : "All Workspace");
-        _btnFilesToggle.BadgeText = _showFiles
-            ? (tr ? "Dosyalar: Açık" : "Files: On")
-            : (tr ? "Dosyalar: Gizli" : "Files: Off");
-        _btnRelayout.BadgeText = tr ? "Yeniden Diz" : "Relayout";
+        _btnFilesToggle.IsActive = _showFiles;
+        _btnEditLayout.IsActive = _editMode;
+        _btnSaveLayout.IsActive = _layoutDirty;
+
+        _toolTip.SetToolTip(_btnScopeToggle, _scopeOnly
+            ? (tr ? "Kapsam: Aktif Alan (Tüm çalışma alanı için tıkla)" : "Scope: Active Space (click for All Workspace)")
+            : (tr ? "Kapsam: Tüm Çalışma Alanı (Aktif alan için tıkla)" : "Scope: All Workspace (click for Active Space)"));
+        _toolTip.SetToolTip(_btnFilesToggle, _showFiles
+            ? (tr ? "Bağlı Dosyalar: Açık" : "Linked Files: Visible")
+            : (tr ? "Bağlı Dosyalar: Gizli" : "Linked Files: Hidden"));
+        _toolTip.SetToolTip(_btnEditLayout, _editMode
+            ? (tr ? "Düzenleme Modu: Açık (Düğümleri sürükle ve Kaydet'e bas)" : "Edit Mode: On (Drag nodes and click Save)")
+            : (tr ? "Düzenleme Modu (Düğümleri sürükleyip düzeni kaydet)" : "Edit Layout Mode (Drag nodes and save layout)"));
+        _toolTip.SetToolTip(_btnSaveLayout, tr ? "Özel Düğüm Düzenini Kaydet" : "Save Custom Node Layout");
+        _toolTip.SetToolTip(_btnRelayout, tr ? "Otomatik Yerleşimi Sıfırla" : "Reset Auto Layout");
+
         _txtFilter.Properties.NullValuePrompt = _loc?.GetString("Graph.FilterPlaceholder") ?? "Filter nodes...";
-        _lblHint.Text = tr
-            ? "Sürükle: Taşı/Kaydır  •  Tekerlek: Yakınlaştır  •  Çift tık: Aç"
-            : "Drag: Move/Pan  •  Wheel: Zoom  •  Double-click: Open";
+        _lblHint.Text = _editMode
+            ? (tr ? "Düzenleme Modu: Düğümleri istediğin yere sürükle, ardından Kaydet (✓) ikonuna tıkla" : "Edit Mode: Drag nodes to arrange, then click Save (✓)")
+            : (tr ? "Sürükle: Taşı/Kaydır  •  Tekerlek: Yakınlaştır  •  Çift tık: Aç" : "Drag: Move/Pan  •  Wheel: Zoom  •  Double-click: Open");
 
         if (_theme is not null)
         {
             _btnScopeToggle.ApplyTheme(_theme.Current);
             _btnFilesToggle.ApplyTheme(_theme.Current);
+            _btnEditLayout.ApplyTheme(_theme.Current);
+            _btnSaveLayout.ApplyTheme(_theme.Current);
             _btnRelayout.ApplyTheme(_theme.Current);
         }
     }
@@ -388,7 +439,25 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             node.Radius = MathF.Min(20f, baseR + MathF.Sqrt(node.Degree) * 2.1f);
         }
 
-        if (!relayout)
+        var appliedSaved = 0;
+        if (_savedPositions.Count > 0)
+        {
+            foreach (var n in _nodes)
+            {
+                if (_savedPositions.TryGetValue(n.Key, out var sp))
+                {
+                    n.X = sp.X;
+                    n.Y = sp.Y;
+                    appliedSaved++;
+                }
+            }
+        }
+
+        if (appliedSaved == _nodes.Count && _nodes.Count > 0)
+        {
+            FitToCanvas();
+        }
+        else if (!relayout)
         {
             var missingPos = 0;
             foreach (var n in _nodes)
@@ -407,12 +476,14 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             if (missingPos > 0)
             {
                 RunForceLayout();
+                ApplySavedOverrides();
                 FitToCanvas();
             }
         }
         else
         {
             RunForceLayout();
+            ApplySavedOverrides();
             FitToCanvas();
         }
 
@@ -571,6 +642,19 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.Clear(p.Canvas);
+
+        // Subtle alignment dot-grid when Graph Edit Mode is active
+        if (_editMode)
+        {
+            using var dotBrush = new SolidBrush(Color.FromArgb(42, p.Accent));
+            for (var gx = 20; gx < _canvas.Width; gx += 32)
+            {
+                for (var gy = 20; gy < _canvas.Height; gy += 32)
+                {
+                    g.FillRectangle(dotBrush, gx, gy, 2, 2);
+                }
+            }
+        }
 
         if (_nodes.Count == 0)
         {
@@ -879,6 +963,12 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             _draggingNode.X += wCurr.X - wPrev.X;
             _draggingNode.Y += wCurr.Y - wPrev.Y;
             _lastMouse = e.Location;
+            if (_editMode && !_layoutDirty)
+            {
+                _layoutDirty = true;
+                _btnSaveLayout.Visible = true;
+                UpdateHeaderLabels();
+            }
             _canvas.Invalidate();
             return;
         }
@@ -933,6 +1023,79 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             case GraphNodeKind.FileLink when !string.IsNullOrWhiteSpace(hit.FilePath):
                 FileOpenRequested?.Invoke(this, hit.FilePath);
                 break;
+        }
+    }
+
+    private void ApplySavedOverrides()
+    {
+        foreach (var n in _nodes)
+        {
+            if (_savedPositions.TryGetValue(n.Key, out var sp))
+            {
+                n.X = sp.X;
+                n.Y = sp.Y;
+            }
+        }
+    }
+
+    private void LoadSavedLayout()
+    {
+        try
+        {
+            if (!File.Exists(LayoutFilePath))
+            {
+                return;
+            }
+
+            var json = File.ReadAllText(LayoutFilePath);
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, SavedNodePos>>(json);
+            if (parsed is not null)
+            {
+                _savedPositions = parsed;
+            }
+        }
+        catch
+        {
+            _savedPositions = [];
+        }
+    }
+
+    private void SaveCustomLayout()
+    {
+        try
+        {
+            foreach (var n in _nodes)
+            {
+                _savedPositions[n.Key] = new SavedNodePos(n.X, n.Y);
+            }
+
+            var dir = Path.GetDirectoryName(LayoutFilePath);
+            if (!string.IsNullOrWhiteSpace(dir))
+            {
+                Directory.CreateDirectory(dir);
+            }
+
+            var json = JsonSerializer.Serialize(_savedPositions, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(LayoutFilePath, json);
+        }
+        catch
+        {
+            // Ignore write errors in read-only environments.
+        }
+    }
+
+    private static void TryDeleteSavedLayoutFile()
+    {
+        try
+        {
+            if (File.Exists(LayoutFilePath))
+            {
+                File.Delete(LayoutFilePath);
+            }
+        }
+        catch
+        {
+            // Ignore cleanup errors.
         }
     }
 }

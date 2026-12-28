@@ -52,7 +52,7 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
         _palette = p;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
-        ClientSize = new Size(560, 380);
+        ClientSize = new Size(640, 440);
         BackColor = p.Border;
 
         _allEntries =
@@ -94,27 +94,28 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
             ColumnCount = 1,
             RowCount = 4,
             BackColor = p.Sidebar,
-            Padding = new Padding(12)
+            Padding = new Padding(14)
         };
-        layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 10));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 12));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _txtQuery = new TextEdit();
         _txtQuery.Properties.NullValuePrompt = placeholder;
-        _txtQuery.Properties.Appearance.Font = new Font("Segoe UI", 11f);
-        var queryBox = new MicaRoundedBox(_txtQuery, 7, new Padding(10, 5, 10, 4)) { Dock = DockStyle.Fill, Height = 34 };
+        _txtQuery.Properties.Appearance.Font = new Font("Segoe UI", 10.5f);
+        var queryBox = new MicaRoundedBox(_txtQuery, 8, new Padding(12, 8, 12, 7)) { Dock = DockStyle.Fill, Height = 40 };
         theme.StyleTextEdit(_txtQuery, p.Canvas, framed: true);
         _txtQuery.TextChanged += (_, _) => FilterResults();
         _txtQuery.KeyDown += OnInputKeyDown;
 
-        var divider = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = p.Border, Margin = new Padding(0, 4, 0, 4) };
+        var divider = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = p.Border, Margin = new Padding(0, 5, 0, 5) };
 
         _listResults = new ListBoxControl
         {
             Dock = DockStyle.Fill,
-            ItemHeight = 36
+            ItemHeight = 42
         };
         theme.StyleListBox(_listResults, p.Sidebar);
         _listResults.DrawItem += OnDrawQuickEntry;
@@ -222,8 +223,8 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
         };
 
         using var badgeFont = new Font("Segoe UI Semibold", 7.75f);
-        var badgeW = 54;
-        var badgeRect = new RectangleF(e.Bounds.X + 10f, e.Bounds.Y + (e.Bounds.Height - 20) / 2f, badgeW, 20f);
+        var badgeW = 58;
+        var badgeRect = new RectangleF(e.Bounds.X + 10f, e.Bounds.Y + (e.Bounds.Height - 22) / 2f, badgeW, 22f);
         using (var bPath = RoundedDrawHelper.CreatePath(badgeRect, 5f))
         using (var bBrush = new SolidBrush(Color.FromArgb(36, badgeCol)))
         using (var bPen = new Pen(Color.FromArgb(95, badgeCol), 1f))
@@ -246,7 +247,7 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
         var subReserve = Math.Min(175, subSize.Width + 18);
 
         using var titleFont = new Font("Segoe UI", 9.5f, selected ? FontStyle.Bold : FontStyle.Regular);
-        var titleRect = new Rectangle(e.Bounds.X + 74, e.Bounds.Y, Math.Max(40, e.Bounds.Width - 82 - subReserve), e.Bounds.Height);
+        var titleRect = new Rectangle(e.Bounds.X + 78, e.Bounds.Y, Math.Max(40, e.Bounds.Width - 88 - subReserve), e.Bounds.Height);
         TextRenderer.DrawText(
             e.Graphics,
             entry.Title,
