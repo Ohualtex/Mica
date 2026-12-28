@@ -45,22 +45,31 @@ public sealed class MainForm : XtraForm
     private readonly ToolTip _toolTip = new();
 
     // Top Bar + Open Tabs
+    private enum LeftSidebarMode
+    {
+        Explorer,
+        Codebase,
+        Context
+    }
+
     private readonly Panel _topBar;
     private readonly Panel _topDivider;
+    private readonly Panel _topTabSep;
     private readonly MicaIconButton _btnToggleLeft;
-    private readonly LabelControl _lblBreadcrumb;
+    private readonly MicaIconButton _btnToggleRight;
     private readonly FlowLayoutPanel _tabStrip;
-    private readonly MicaPillButton _btnSearchPill;
+    private string _activeScopeTitle = "All Items";
 
     // Far-Left VS Code Activity Bar
     private readonly Panel _activityBar;
     private readonly Panel _activityDivider;
     private readonly MicaActivityButton _btnViewEditor;
+    private readonly MicaActivityButton _btnSideCodebase;
+    private readonly MicaActivityButton _btnSideContext;
     private readonly MicaActivityButton _btnViewGrid;
     private readonly MicaActivityButton _btnViewBoard;
     private readonly MicaActivityButton _btnViewGraph;
     private readonly MicaActivityButton _btnActivitySearch;
-    private readonly MicaActivityButton _btnToggleRight;
     private readonly MicaActivityButton _btnSettings;
 
     // Bottom VS Code 24px Status Bar
@@ -70,8 +79,12 @@ public sealed class MainForm : XtraForm
     private readonly LabelControl _lblStatusWords;
     private readonly LabelControl _lblStatusSave;
 
-    // Left Sidebar
+    // Left Sidebar (hosts Explorer, Codebase Tree, or Context/Activity)
     private readonly Panel _leftSidebar;
+    private readonly Panel _leftExplorerHost;
+    private readonly LeftCodebasePanel _leftCodebasePanel;
+    private readonly LeftContextPanel _leftContextPanel;
+    private LeftSidebarMode _activeLeftPane = LeftSidebarMode.Explorer;
     private readonly MicaSplitter _leftDivider;
     private readonly Panel _leftIconsDivider;
     private readonly MicaIconButton _btnMiniNewNote;
@@ -105,7 +118,10 @@ public sealed class MainForm : XtraForm
     private readonly BoardViewControl _boardView;
     private readonly GraphViewControl _graphView;
     private readonly SettingsViewControl _settingsView;
+    private readonly FileViewerControl _fileViewer;
     private readonly IWorkspaceView[] _allViews;
+    private readonly List<string> _openFileTabs = [];
+    private string? _activeFilePath;
     private bool _isSettingsOpen;
 
     private readonly MicaSplitter _rightDivider;
@@ -162,8 +178,8 @@ public sealed class MainForm : XtraForm
 
         _spacePopupMenu.AddItems([_mnuNewRootSpace, _mnuNewSubspace, _mnuRenameSpace, _mnuLinkSpaceRelation, _mnuLinkCodeFolder, _mnuMoveToRoot, _mnuDeleteSpace]);
 
-        // --- 42px Minimal VS Code Top Tab Bar (no duplicate Mica title!) ---
-        _topBar = new Panel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(8, 4, 12, 4) };
+        // --- 42px Symmetrical VS Code Top Tab Bar ([LeftToggle] | [Tabs +] ... [RightAiToggle]) ---
+        _topBar = new Panel { Dock = DockStyle.Top, Height = 42, Padding = new Padding(8, 4, 10, 4) };
         _topDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
 
         var topLeft = new FlowLayoutPanel
@@ -176,17 +192,16 @@ public sealed class MainForm : XtraForm
         _btnToggleLeft = CreateTopIconButton(MicaGlyph.SidebarLeft, 30, 30);
         _btnToggleLeft.Click += (_, _) => ToggleLeftSidebar();
 
-        _lblBreadcrumb = new LabelControl { Text = "All Items", Margin = new Padding(6, 7, 10, 0) };
-        _lblBreadcrumb.Appearance.Font = new Font("Segoe UI Semibold", 8.75f);
+        _topTabSep = new Panel { Size = new Size(1, 20), Margin = new Padding(8, 5, 10, 0) };
 
         _tabStrip = new FlowLayoutPanel
         {
             AutoSize = true,
             WrapContents = false,
-            Margin = new Padding(2, 1, 0, 0)
+            Margin = new Padding(0, 1, 0, 0)
         };
 
-        topLeft.Controls.AddRange(new Control[] { _btnToggleLeft, _lblBreadcrumb, _tabStrip });
+        topLeft.Controls.AddRange(new Control[] { _btnToggleLeft, _topTabSep, _tabStrip });
 
         var topRight = new FlowLayoutPanel
         {
@@ -196,18 +211,9 @@ public sealed class MainForm : XtraForm
             Padding = new Padding(0, 1, 0, 0)
         };
 
-        _btnSearchPill = new MicaPillButton
-        {
-            Size = new Size(276, 30),
-            Margin = new Padding(0),
-            Glyph = MicaGlyph.Search,
-            ShortcutText = "Ctrl + K",
-            IconSize = 15,
-            CornerRadius = 7,
-            Font = new Font("Segoe UI", 8.75f)
-        };
-        _btnSearchPill.Click += async (_, _) => await OpenQuickSwitcherAsync();
-        topRight.Controls.Add(_btnSearchPill);
+        _btnToggleRight = CreateTopIconButton(MicaGlyph.SidebarRight, 30, 30);
+        _btnToggleRight.Click += (_, _) => ToggleRightInspector();
+        topRight.Controls.Add(_btnToggleRight);
 
         _topBar.Controls.Add(topLeft);
         _topBar.Controls.Add(topRight);
@@ -217,19 +223,33 @@ public sealed class MainForm : XtraForm
         _activityDivider = new Panel { Dock = DockStyle.Left, Width = 1 };
 
         _btnViewEditor = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.ViewEditor, IsActive = true };
+        _btnSideCodebase = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.CodeRepo };
+        _btnSideContext = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.WikiLink };
         _btnViewGrid = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.ViewTable };
         _btnViewBoard = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.ViewBoard };
         _btnViewGraph = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.ViewGraph };
         _btnActivitySearch = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.Search };
-        _btnToggleRight = new MicaActivityButton { Dock = DockStyle.Bottom, Glyph = MicaGlyph.SidebarRight };
         _btnSettings = new MicaActivityButton { Dock = DockStyle.Bottom, Glyph = MicaGlyph.Settings };
 
-        _btnViewEditor.Click += async (_, _) => await SwitchViewAsync(WorkspaceViewMode.Editor);
+        _btnViewEditor.Click += async (_, _) =>
+        {
+            SwitchLeftSidebarMode(LeftSidebarMode.Explorer);
+            await SwitchViewAsync(WorkspaceViewMode.Editor);
+        };
+        _btnSideCodebase.Click += async (_, _) =>
+        {
+            SwitchLeftSidebarMode(LeftSidebarMode.Codebase);
+            if (_leftCodebasePanel is not null) await _leftCodebasePanel.RefreshAsync(_selectedItemId, _activeSpaceId);
+        };
+        _btnSideContext.Click += async (_, _) =>
+        {
+            SwitchLeftSidebarMode(LeftSidebarMode.Context);
+            if (_leftContextPanel is not null) await _leftContextPanel.RefreshAsync(await LoadSelectedDetailedAsync());
+        };
         _btnViewGrid.Click += async (_, _) => await SwitchViewAsync(WorkspaceViewMode.Grid);
         _btnViewBoard.Click += async (_, _) => await SwitchViewAsync(WorkspaceViewMode.Board);
         _btnViewGraph.Click += async (_, _) => await SwitchViewAsync(WorkspaceViewMode.Graph);
         _btnActivitySearch.Click += async (_, _) => await OpenQuickSwitcherAsync();
-        _btnToggleRight.Click += (_, _) => ToggleRightInspector();
         _btnSettings.Click += async (_, _) => await OpenSettingsAsync();
 
         // DockStyle.Top controls stack in reverse add order
@@ -237,8 +257,9 @@ public sealed class MainForm : XtraForm
         _activityBar.Controls.Add(_btnViewGraph);
         _activityBar.Controls.Add(_btnViewBoard);
         _activityBar.Controls.Add(_btnViewGrid);
+        _activityBar.Controls.Add(_btnSideContext);
+        _activityBar.Controls.Add(_btnSideCodebase);
         _activityBar.Controls.Add(_btnViewEditor);
-        _activityBar.Controls.Add(_btnToggleRight);
         _activityBar.Controls.Add(_btnSettings);
 
         // --- 24px Bottom VS Code Status Bar ---
@@ -458,7 +479,23 @@ public sealed class MainForm : XtraForm
         leftLayout.Controls.Add(_navFilters, 0, 2);
         leftLayout.Controls.Add(spacesHeaderHost, 0, 3);
         leftLayout.Controls.Add(_spaceTree, 0, 4);
-        _leftSidebar.Controls.Add(leftLayout);
+
+        _leftExplorerHost = new Panel { Dock = DockStyle.Fill };
+        _leftExplorerHost.Controls.Add(leftLayout);
+
+        _leftCodebasePanel = new LeftCodebasePanel(_context) { Visible = false };
+        _leftCodebasePanel.WorkspaceMutated += async (_, _) => await RefreshWorkspaceAsync();
+        _leftCodebasePanel.FileOpenRequested += (_, filePath) => OpenFileInCenterTab(filePath);
+        _leftCodebasePanel.CreateTaskForFileRequested += async (_, filePath) => await CreateLinkedTaskForCodeFileAsync(filePath);
+
+        _leftContextPanel = new LeftContextPanel(_context) { Visible = false };
+        _leftContextPanel.WorkspaceMutated += async (_, _) => await RefreshWorkspaceAsync();
+        _leftContextPanel.ItemNavigationRequested += async (_, targetId) => await NavigateToItemAsync(targetId, recordHistory: true);
+        _leftContextPanel.FileOpenRequested += (_, filePath) => OpenFileInCenterTab(filePath);
+
+        _leftSidebar.Controls.Add(_leftExplorerHost);
+        _leftSidebar.Controls.Add(_leftCodebasePanel);
+        _leftSidebar.Controls.Add(_leftContextPanel);
 
         // --- Center View Host ---
         _viewHost = new Panel { Dock = DockStyle.Fill };
@@ -474,6 +511,16 @@ public sealed class MainForm : XtraForm
             await RefreshWorkspaceAsync();
         };
         _settingsView.CloseRequested += async (_, _) => await CloseInlineSettingsAsync();
+
+        _fileViewer = new FileViewerControl(_context);
+        _fileViewer.CreateTaskForFileRequested += async (_, filePath) => await CreateLinkedTaskForCodeFileAsync(filePath);
+        _fileViewer.InsertCodeRefRequested += (_, payload) =>
+        {
+            _editorView.AppendTextToEditor($"- Code reference: `{payload.FileName}` (`{payload.FullPath}`)");
+            ShowToast(_context.Localization.GetString("Code.InsertRef"), payload.FileName, MicaGlyph.FileCode);
+        };
+        _fileViewer.FileSaved += (_, path) => ShowToast(_context.Localization.GetString("Action.Save"), Path.GetFileName(path), MicaGlyph.FileCode);
+
         _allViews = [_editorView, _gridView, _boardView, _graphView];
 
         foreach (var v in _allViews)
@@ -489,7 +536,11 @@ public sealed class MainForm : XtraForm
         };
         _graphView.FileOpenRequested += (_, path) =>
         {
-            if (File.Exists(path) || Directory.Exists(path))
+            if (File.Exists(path))
+            {
+                OpenFileInCenterTab(path);
+            }
+            else if (Directory.Exists(path))
             {
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
             }
@@ -515,28 +566,11 @@ public sealed class MainForm : XtraForm
 
         _viewHost.Controls.Add(_editorView);
 
-        // --- Right Collapsible Inspector (HIDDEN BY DEFAULT!) ---
+        // --- Right Collapsible AI Assistant Panel (DEDICATED TO AI ONLY!) ---
         _rightDivider = new MicaSplitter { Dock = DockStyle.Right, Width = 5, MinSize = 280, MinExtra = 360, Visible = false };
-        _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 376, Visible = false };
+        _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 368, Visible = false };
         _contextPanel = new ContextAndAiPanel(_context);
         _contextPanel.WorkspaceMutated += async (_, _) => await RefreshWorkspaceAsync();
-        _contextPanel.ItemNavigationRequested += async (_, targetItemId) =>
-        {
-            await NavigateToItemAsync(targetItemId, recordHistory: true);
-        };
-        _contextPanel.SpaceNavigationRequested += async (_, targetSpaceId) =>
-        {
-            _editorView.FlushPendingSave();
-            _activeScope = NavScope.Space;
-            _activeSpaceId = targetSpaceId;
-            await RefreshWorkspaceAsync();
-        };
-        _contextPanel.CreateTaskForFileRequested += async (_, filePath) => await CreateLinkedTaskForCodeFileAsync(filePath);
-        _contextPanel.InsertCodeRefRequested += (_, payload) =>
-        {
-            _editorView.AppendTextToEditor($"- Code reference: `{payload.FileName}` (`{payload.FullPath}`)");
-            ShowToast(_context.Localization.GetString("Code.InsertRef"), payload.FileName, MicaGlyph.FileCode);
-        };
         _rightInspectorHost.Controls.Add(_contextPanel);
 
         Controls.Add(_viewHost);
@@ -734,12 +768,57 @@ public sealed class MainForm : XtraForm
     {
         _editorView.FlushPendingSave();
         _isSettingsOpen = false;
+        _activeFilePath = null;
         _activeViewMode = mode;
         var targetView = _allViews.First(v => v.ViewMode == mode);
         _viewHost.Controls.Clear();
         _viewHost.Controls.Add(targetView.AsControl);
         UpdateViewToggleIcons();
         await RefreshWorkspaceAsync();
+    }
+
+    private void SwitchLeftSidebarMode(LeftSidebarMode mode)
+    {
+        _activeLeftPane = mode;
+        if (!_leftSidebar.Visible)
+        {
+            _leftSidebar.Visible = true;
+            _leftDivider.Visible = true;
+        }
+
+        _leftExplorerHost.Visible = mode == LeftSidebarMode.Explorer;
+        _leftCodebasePanel.Visible = mode == LeftSidebarMode.Codebase;
+        _leftContextPanel.Visible = mode == LeftSidebarMode.Context;
+        UpdateViewToggleIcons();
+    }
+
+    private void OpenFileInCenterTab(string filePath, int? lineNumber = null)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return;
+        }
+
+        _editorView.FlushPendingSave();
+        _isSettingsOpen = false;
+        _activeFilePath = filePath;
+
+        if (!_openFileTabs.Any(p => string.Equals(p, filePath, StringComparison.OrdinalIgnoreCase)))
+        {
+            _openFileTabs.Add(filePath);
+            while (_openFileTabs.Count > 5)
+            {
+                _openFileTabs.RemoveAt(0);
+            }
+        }
+
+        _fileViewer.ApplyTheme(_context.Theme);
+        _fileViewer.ApplyLocalization(_context.Localization);
+        _fileViewer.OpenFile(filePath, lineNumber);
+        _viewHost.Controls.Clear();
+        _viewHost.Controls.Add(_fileViewer);
+        UpdateViewToggleIcons();
+        _ = RenderTabStripAsync();
     }
 
     private void ToggleLeftSidebar()
@@ -793,14 +872,7 @@ public sealed class MainForm : XtraForm
 
             case QuickSwitcherDialog.QuickActionKind.OpenCodeFile or QuickSwitcherDialog.QuickActionKind.OpenCodeSymbol
                 when !string.IsNullOrWhiteSpace(dlg.SelectedEntry.TargetPath):
-                if (!_rightInspectorHost.Visible)
-                {
-                    _rightInspectorHost.Visible = true;
-                    _rightDivider.Visible = true;
-                    UpdateViewToggleIcons();
-                    await _contextPanel.RefreshAsync(await LoadSelectedDetailedAsync(), _activeSpaceId);
-                }
-                _contextPanel.FocusCodeFile(dlg.SelectedEntry.TargetPath, dlg.SelectedEntry.LineNumber);
+                OpenFileInCenterTab(dlg.SelectedEntry.TargetPath, dlg.SelectedEntry.LineNumber);
                 break;
 
             case QuickSwitcherDialog.QuickActionKind.CreateNote:
@@ -876,6 +948,15 @@ public sealed class MainForm : XtraForm
         if (_rightInspectorHost.Visible)
         {
             await _contextPanel.RefreshAsync(selectedDetailed, _activeSpaceId);
+        }
+
+        if (_activeLeftPane == LeftSidebarMode.Codebase)
+        {
+            await _leftCodebasePanel.RefreshAsync(_selectedItemId, _activeSpaceId);
+        }
+        else if (_activeLeftPane == LeftSidebarMode.Context)
+        {
+            await _leftContextPanel.RefreshAsync(selectedDetailed);
         }
     }
 
@@ -968,6 +1049,73 @@ public sealed class MainForm : XtraForm
                 pill.Controls.Add(lblTitle);
                 pill.Controls.Add(lblClose);
                 _tabStrip.Controls.Add(pill);
+            }
+
+            foreach (var filePath in _openFileTabs.ToList())
+            {
+                var fp = filePath;
+                var fileName = Path.GetFileName(fp);
+                var isActiveFile = !_isSettingsOpen && string.Equals(_activeFilePath, fp, StringComparison.OrdinalIgnoreCase);
+                var display = fileName.Length > 20 ? fileName[..18] + ".." : fileName;
+                using var fFont = new Font("Segoe UI", 8.5f, isActiveFile ? FontStyle.Bold : FontStyle.Regular);
+                var mw = TextRenderer.MeasureText(display, fFont, Size.Empty, TextFormatFlags.NoPadding).Width;
+
+                var fPill = new Panel
+                {
+                    Size = new Size(Math.Clamp(mw + 38, 80, 170), 28),
+                    Padding = new Padding(10, 0, 6, 0),
+                    Margin = new Padding(0, 1, 5, 0),
+                    BackColor = isActiveFile ? p.Canvas : p.Card,
+                    Cursor = Cursors.Hand
+                };
+                fPill.Paint += (_, e) =>
+                {
+                    e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                    var rect = new RectangleF(0.5f, 0.5f, fPill.Width - 1.5f, fPill.Height - 1.5f);
+                    using var path = RoundedDrawHelper.CreatePath(rect, 7f);
+                    using var borderPen = new Pen(isActiveFile ? Color.FromArgb(180, p.Success) : p.Border, 1f);
+                    e.Graphics.DrawPath(borderPen, path);
+                };
+                var fLbl = new LabelControl { Text = display, Dock = DockStyle.Fill, AutoSizeMode = LabelAutoSizeMode.None, Cursor = Cursors.Hand };
+                fLbl.Appearance.Font = new Font("Segoe UI", 8.5f, isActiveFile ? FontStyle.Bold : FontStyle.Regular);
+                fLbl.Appearance.ForeColor = isActiveFile ? p.Text : p.Muted;
+                fLbl.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
+                fLbl.Appearance.TextOptions.Trimming = DevExpress.Utils.Trimming.EllipsisCharacter;
+                fLbl.Appearance.Options.UseFont = true;
+                fLbl.Appearance.Options.UseForeColor = true;
+                fLbl.Appearance.Options.UseTextOptions = true;
+                fLbl.Click += (_, _) => OpenFileInCenterTab(fp);
+
+                var fClose = new LabelControl { Text = "×", Dock = DockStyle.Right, Width = 18, AutoSizeMode = LabelAutoSizeMode.None, Cursor = Cursors.Hand };
+                fClose.Appearance.ForeColor = p.Muted;
+                fClose.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
+                fClose.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
+                fClose.Appearance.Options.UseForeColor = true;
+                fClose.Appearance.Options.UseTextOptions = true;
+                fClose.Click += async (_, _) =>
+                {
+                    _openFileTabs.RemoveAll(x => string.Equals(x, fp, StringComparison.OrdinalIgnoreCase));
+                    if (string.Equals(_activeFilePath, fp, StringComparison.OrdinalIgnoreCase))
+                    {
+                        var nextFile = _openFileTabs.LastOrDefault();
+                        if (nextFile is not null)
+                        {
+                            OpenFileInCenterTab(nextFile);
+                        }
+                        else
+                        {
+                            _activeFilePath = null;
+                            await SwitchViewAsync(_activeViewMode);
+                        }
+                    }
+                    else
+                    {
+                        await RenderTabStripAsync();
+                    }
+                };
+                fPill.Controls.Add(fLbl);
+                fPill.Controls.Add(fClose);
+                _tabStrip.Controls.Add(fPill);
             }
 
             if (_isSettingsOpen)
@@ -1140,7 +1288,7 @@ public sealed class MainForm : XtraForm
         if (_activeScope == NavScope.Space && _activeSpaceId.HasValue)
         {
             var space = await _context.Spaces.GetByIdAsync(_activeSpaceId.Value);
-            _lblBreadcrumb.Text = space is not null ? space.Name : "Space";
+            _activeScopeTitle = space is not null ? space.Name : "Space";
             return;
         }
 
@@ -1151,7 +1299,7 @@ public sealed class MainForm : XtraForm
             NavScope.Trash => "Nav.Trash",
             _ => "Nav.AllItems"
         };
-        _lblBreadcrumb.Text = loc.GetString(key);
+        _activeScopeTitle = loc.GetString(key);
     }
 
     private async Task BindSelectedItemDetailsAsync()
@@ -1169,6 +1317,15 @@ public sealed class MainForm : XtraForm
         if (_rightInspectorHost.Visible)
         {
             await _contextPanel.RefreshAsync(selectedDetailed, _activeSpaceId);
+        }
+
+        if (_activeLeftPane == LeftSidebarMode.Codebase)
+        {
+            await _leftCodebasePanel.RefreshAsync(_selectedItemId, _activeSpaceId);
+        }
+        else if (_activeLeftPane == LeftSidebarMode.Context)
+        {
+            await _leftContextPanel.RefreshAsync(selectedDetailed);
         }
     }
 
@@ -1625,7 +1782,7 @@ public sealed class MainForm : XtraForm
             PdfWorkspaceExporter.ExportReport(
                 saveDialog.FileName,
                 detailed.Title,
-                _lblBreadcrumb.Text,
+                _activeScopeTitle,
                 [detailed],
                 _context.Localization.CurrentLanguage);
             ShowToast(_context.Localization.GetString("Action.ExportPdf"), Path.GetFileName(saveDialog.FileName), MicaGlyph.PdfExport);
@@ -1646,7 +1803,7 @@ public sealed class MainForm : XtraForm
         using var saveDialog = new SaveFileDialog
         {
             Filter = "PDF Document (*.pdf)|*.pdf",
-            FileName = $"{SanitizeFileName(_lblBreadcrumb.Text)}_Report.pdf"
+            FileName = $"{SanitizeFileName(_activeScopeTitle)}_Report.pdf"
         };
         if (saveDialog.ShowDialog(this) != DialogResult.OK)
         {
@@ -1657,8 +1814,8 @@ public sealed class MainForm : XtraForm
         {
             PdfWorkspaceExporter.ExportReport(
                 saveDialog.FileName,
-                $"Mica — {_lblBreadcrumb.Text}",
-                _lblBreadcrumb.Text,
+                $"Mica — {_activeScopeTitle}",
+                _activeScopeTitle,
                 detailedInScope,
                 _context.Localization.CurrentLanguage);
             ShowToast(_context.Localization.GetString("Action.ExportPdf"), Path.GetFileName(saveDialog.FileName), MicaGlyph.PdfExport);
@@ -1953,7 +2110,7 @@ public sealed class MainForm : XtraForm
     {
         var tr = _context.Localization.CurrentLanguage == "tr";
         var detachedCount = rows.Sum(r => r.DetachedFileCount);
-        var scopeText = _lblBreadcrumb.Text;
+        var scopeText = _activeScopeTitle;
         var itemsText = tr ? $"{rows.Count} öğe" : $"{rows.Count} items";
         var detachedSuffix = detachedCount > 0
             ? (tr ? $"  ·  ⚠ {detachedCount} kopuk bağ" : $"  ·  ⚠ {detachedCount} detached")
@@ -2002,7 +2159,7 @@ public sealed class MainForm : XtraForm
         _viewHost.BackColor = p.Canvas;
         _rightInspectorHost.BackColor = p.Sidebar;
 
-        foreach (var div in new[] { _topDivider, _activityDivider, _statusDivider, _leftIconsDivider, _spacesHeaderDivider })
+        foreach (var div in new[] { _topDivider, _topTabSep, _activityDivider, _statusDivider, _leftIconsDivider, _spacesHeaderDivider })
         {
             div.BackColor = p.Border;
         }
@@ -2010,8 +2167,6 @@ public sealed class MainForm : XtraForm
         _leftDivider.ApplyTheme(p);
         _rightDivider.ApplyTheme(p);
 
-        _lblBreadcrumb.Appearance.ForeColor = p.Muted;
-        _lblBreadcrumb.Appearance.Options.UseForeColor = true;
         _lblSpacesHeader.Appearance.ForeColor = p.Muted;
         _lblSpacesHeader.Appearance.Options.UseForeColor = true;
         _lblStatusLeft.Appearance.ForeColor = p.Muted;
@@ -2019,9 +2174,12 @@ public sealed class MainForm : XtraForm
         _lblStatusWords.Appearance.ForeColor = p.Muted;
         _lblStatusWords.Appearance.Options.UseForeColor = true;
 
-        _btnSearchPill.ApplyTheme(p);
         _btnToggleLeft.ApplyTheme(p);
+        _btnToggleRight.ApplyTheme(p);
         _btnActivitySearch.ApplyTheme(p);
+        _leftExplorerHost.BackColor = p.Sidebar;
+        _leftCodebasePanel.ApplyTheme(theme);
+        _leftContextPanel.ApplyTheme(theme);
 
         _btnMiniNewNote.ApplyTheme(p);
         _btnMiniNewSpace.ApplyTheme(p);
@@ -2045,6 +2203,7 @@ public sealed class MainForm : XtraForm
         }
 
         _settingsView.ApplyTheme(theme);
+        _fileViewer.ApplyTheme(theme);
         _contextPanel.ApplyTheme(theme);
         _ = RenderTabStripAsync();
     }
@@ -2052,18 +2211,25 @@ public sealed class MainForm : XtraForm
     private void UpdateViewToggleIcons()
     {
         var p = _context.Theme.Current;
-        _btnViewEditor.IsActive = !_isSettingsOpen && _activeViewMode == WorkspaceViewMode.Editor;
-        _btnViewGrid.IsActive = !_isSettingsOpen && _activeViewMode == WorkspaceViewMode.Grid;
-        _btnViewBoard.IsActive = !_isSettingsOpen && _activeViewMode == WorkspaceViewMode.Board;
-        _btnViewGraph.IsActive = !_isSettingsOpen && _activeViewMode == WorkspaceViewMode.Graph;
+        var inWorkspace = !_isSettingsOpen && string.IsNullOrWhiteSpace(_activeFilePath);
+        _btnViewEditor.IsActive = inWorkspace && _activeViewMode == WorkspaceViewMode.Editor && _activeLeftPane == LeftSidebarMode.Explorer;
+        _btnSideCodebase.IsActive = _leftSidebar.Visible && _activeLeftPane == LeftSidebarMode.Codebase;
+        _btnSideContext.IsActive = _leftSidebar.Visible && _activeLeftPane == LeftSidebarMode.Context;
+        _btnViewGrid.IsActive = inWorkspace && _activeViewMode == WorkspaceViewMode.Grid;
+        _btnViewBoard.IsActive = inWorkspace && _activeViewMode == WorkspaceViewMode.Board;
+        _btnViewGraph.IsActive = inWorkspace && _activeViewMode == WorkspaceViewMode.Graph;
+        _btnToggleLeft.IsActive = _leftSidebar.Visible;
         _btnToggleRight.IsActive = _rightInspectorHost.Visible;
         _btnSettings.IsActive = _isSettingsOpen;
 
         _btnViewEditor.ApplyTheme(p);
+        _btnSideCodebase.ApplyTheme(p);
+        _btnSideContext.ApplyTheme(p);
         _btnViewGrid.ApplyTheme(p);
         _btnViewBoard.ApplyTheme(p);
         _btnViewGraph.ApplyTheme(p);
         _btnActivitySearch.ApplyTheme(p);
+        _btnToggleLeft.ApplyTheme(p);
         _btnToggleRight.ApplyTheme(p);
         _btnSettings.ApplyTheme(p);
     }
@@ -2071,18 +2237,20 @@ public sealed class MainForm : XtraForm
     private void ApplyLocalization()
     {
         var loc = _context.Localization;
+        var tr = loc.CurrentLanguage == "tr";
         Text = loc.GetString("App.Title");
 
-        _btnSearchPill.Text = loc.GetString("Action.SearchPlaceholder");
         _lblSpacesHeader.Text = loc.GetString("Nav.Spaces").ToUpperInvariant();
 
         _toolTip.SetToolTip(_btnToggleLeft, loc.GetString("Nav.Workspace"));
         _toolTip.SetToolTip(_btnViewEditor, loc.GetString("View.Editor"));
+        _toolTip.SetToolTip(_btnSideCodebase, loc.GetString("Panel.CodebaseTab"));
+        _toolTip.SetToolTip(_btnSideContext, tr ? "Bağlam & Etkinlik" : "Context & Activity");
         _toolTip.SetToolTip(_btnViewGrid, loc.GetString("View.Grid"));
         _toolTip.SetToolTip(_btnViewBoard, loc.GetString("View.Board"));
         _toolTip.SetToolTip(_btnViewGraph, loc.GetString("View.Graph"));
         _toolTip.SetToolTip(_btnActivitySearch, $"{loc.GetString("Action.QuickSwitch")} (Ctrl+K)");
-        _toolTip.SetToolTip(_btnToggleRight, loc.GetString("Action.ToggleContextPanel"));
+        _toolTip.SetToolTip(_btnToggleRight, loc.GetString("Ai.PanelTitle"));
         _toolTip.SetToolTip(_btnSettings, $"{loc.GetString("Action.Settings")} (Ctrl+,)");
         _toolTip.SetToolTip(_btnMiniNewNote, $"{loc.GetString("Action.NewItem")} (Ctrl+N)");
         _toolTip.SetToolTip(_btnMiniNewSpace, loc.GetString("Action.NewSpace"));
@@ -2106,6 +2274,9 @@ public sealed class MainForm : XtraForm
         }
 
         _settingsView.ApplyLocalization(loc);
+        _fileViewer.ApplyLocalization(loc);
+        _leftCodebasePanel.ApplyLocalization(loc);
+        _leftContextPanel.ApplyLocalization(loc);
         _contextPanel.ApplyLocalization(loc);
         _ = RefreshNavCountsAsync();
         _ = UpdateBreadcrumbAsync();
