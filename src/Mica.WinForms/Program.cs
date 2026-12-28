@@ -10,6 +10,7 @@ internal static class Program
     {
         ApplicationConfiguration.Initialize();
         WindowsFormsSettings.LoadApplicationSettings();
+        WindowsFormsSettings.ScrollUIMode = ScrollUIMode.Fluent;
 
         Application.ThreadException += (_, args) =>
         {

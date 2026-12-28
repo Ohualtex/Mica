@@ -150,6 +150,22 @@ public sealed class MicaThemeManager : IDisposable
         MicaWindowChrome.Apply(form, Current);
     }
 
+    public void StyleRichTextBox(RichTextBox rtf, Color? backColor = null)
+    {
+        var p = Current;
+        rtf.BackColor = backColor ?? p.Canvas;
+        rtf.ForeColor = p.Text;
+        if (rtf.IsHandleCreated)
+        {
+            MicaWindowChrome.ApplyScrollbarTheme(rtf, p.IsDark);
+        }
+        else if (rtf.Tag is not true)
+        {
+            rtf.Tag = true;
+            rtf.HandleCreated += (_, _) => MicaWindowChrome.ApplyScrollbarTheme(rtf, Current.IsDark);
+        }
+    }
+
     public void StyleFlatButton(SimpleButton button, bool accent = false, bool subtle = false)
     {
         var p = Current;
@@ -200,6 +216,7 @@ public sealed class MicaThemeManager : IDisposable
         combo.Properties.AppearanceDropDown.ForeColor = Current.Text;
         combo.Properties.AppearanceDropDown.Options.UseBackColor = true;
         combo.Properties.AppearanceDropDown.Options.UseForeColor = true;
+        combo.Properties.AllowFocused = false;
     }
 
     public void StyleDateEdit(DateEdit dateEdit, Color? backColor = null)

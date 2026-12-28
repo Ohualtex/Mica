@@ -32,7 +32,9 @@ public enum MicaGlyph
     ThemeDark,
     ThemeLight,
     OpenExternal,
-    WikiLink
+    WikiLink,
+    Backlink,
+    CodeSymbol
 }
 
 /// <summary>
@@ -51,7 +53,7 @@ public static class MicaIcons
         var scale = size / 24f;
         g.ScaleTransform(scale, scale);
 
-        var strokeWidth = size <= 16 ? 2.15f : 1.95f;
+        var strokeWidth = size <= 16 ? 1.95f : 1.75f;
         using var pen = new Pen(strokeColor, strokeWidth)
         {
             StartCap = LineCap.Round,
@@ -78,7 +80,9 @@ public static class MicaIcons
                 g.DrawLine(pen, 14.5f, 14.5f, 20, 20);
                 break;
             case MicaGlyph.NewNote:
-                g.DrawLines(pen, [new PointF(13.5f, 3.5f), new PointF(6, 3.5f), new PointF(5, 4.5f), new PointF(5, 19.5f), new PointF(6, 20.5f), new PointF(18, 20.5f), new PointF(19, 19.5f), new PointF(19, 11)]);
+                g.DrawLines(pen, [new PointF(13.5f, 3.5f), new PointF(6.5f, 3.5f), new PointF(5, 5), new PointF(5, 19), new PointF(6.5f, 20.5f), new PointF(17.5f, 20.5f), new PointF(19, 19), new PointF(19, 11.5f)]);
+                g.DrawLine(pen, 8.5f, 10, 12, 10);
+                g.DrawLine(pen, 8.5f, 14, 10.5f, 14);
                 g.DrawLines(pen, [new PointF(11.5f, 13.5f), new PointF(11, 16), new PointF(13.5f, 15.5f), new PointF(20.5f, 8.5f), new PointF(18.5f, 6.5f), new PointF(11.5f, 13.5f)]);
                 break;
             case MicaGlyph.NewSpace:
@@ -93,11 +97,12 @@ public static class MicaIcons
                 break;
             case MicaGlyph.LinkFolder:
                 DrawFolderOutline(g, pen);
-                g.DrawLine(pen, 9.5f, 13.5f, 14.5f, 13.5f);
+                g.DrawLines(pen, [new PointF(10, 11.5f), new PointF(7.8f, 13.7f), new PointF(10, 15.9f)]);
+                g.DrawLines(pen, [new PointF(14, 11.5f), new PointF(16.2f, 13.7f), new PointF(14, 15.9f)]);
                 break;
             case MicaGlyph.VerifyLinks:
-                g.DrawEllipse(pen, 3.5f, 3.5f, 17, 17);
-                g.DrawLines(pen, [new PointF(8.5f, 12.2f), new PointF(11, 14.8f), new PointF(16, 9.4f)]);
+                g.DrawPolygon(pen, [new PointF(12, 3.2f), new PointF(19.5f, 6.2f), new PointF(19.5f, 12.2f), new PointF(12, 20.5f), new PointF(4.5f, 12.2f), new PointF(4.5f, 6.2f)]);
+                g.DrawLines(pen, [new PointF(8.8f, 12f), new PointF(11.2f, 14.6f), new PointF(15.6f, 9.6f)]);
                 break;
             case MicaGlyph.ImportMarkdown:
                 DrawRoundedRect(g, pen, 4, 3, 16, 18, 2);
@@ -122,21 +127,20 @@ public static class MicaIcons
                 g.DrawLine(pen, 9.5f, 4, 9.5f, 20);
                 break;
             case MicaGlyph.ViewBoard:
-                DrawRoundedRect(g, pen, 3.5f, 4, 4.5f, 14, 1);
-                DrawRoundedRect(g, pen, 9.8f, 4, 4.5f, 10, 1);
-                DrawRoundedRect(g, pen, 16, 4, 4.5f, 16, 1);
+                DrawRoundedRect(g, pen, 3.5f, 4.5f, 4.4f, 12.5f, 1.2f);
+                DrawRoundedRect(g, pen, 9.8f, 4.5f, 4.4f, 8.5f, 1.2f);
+                DrawRoundedRect(g, pen, 16.1f, 4.5f, 4.4f, 15f, 1.2f);
                 break;
             case MicaGlyph.Settings:
-                g.DrawEllipse(pen, 9, 9, 6, 6);
-                for (var i = 0; i < 8; i++)
+                g.DrawEllipse(pen, 9.2f, 9.2f, 5.6f, 5.6f);
+                var gearPts = new PointF[12];
+                for (var i = 0; i < 12; i++)
                 {
-                    var angle = i * Math.PI / 4;
-                    var x1 = (float)(12 + Math.Cos(angle) * 6.2);
-                    var y1 = (float)(12 + Math.Sin(angle) * 6.2);
-                    var x2 = (float)(12 + Math.Cos(angle) * 8.8);
-                    var y2 = (float)(12 + Math.Sin(angle) * 8.8);
-                    g.DrawLine(pen, x1, y1, x2, y2);
+                    var angle = i * Math.PI / 6 - Math.PI / 2;
+                    var radius = i % 2 == 0 ? 9.1f : 7.0f;
+                    gearPts[i] = new PointF((float)(12 + Math.Cos(angle) * radius), (float)(12 + Math.Sin(angle) * radius));
                 }
+                g.DrawPolygon(pen, gearPts);
                 break;
             case MicaGlyph.SparkleAi:
                 var pts = new PointF[]
@@ -165,12 +169,15 @@ public static class MicaIcons
                 g.DrawLines(pen, [new PointF(6.5f, 7), new PointF(7.5f, 20), new PointF(16.5f, 20), new PointF(17.5f, 7)]);
                 break;
             case MicaGlyph.ViewGraph:
-                g.DrawLine(pen, 7, 8, 17, 6.5f);
-                g.DrawLine(pen, 7, 8, 12, 17.5f);
-                g.DrawLine(pen, 17, 6.5f, 12, 17.5f);
-                g.FillEllipse(fillBrush, 3.8f, 4.8f, 6.4f, 6.4f);
-                g.FillEllipse(fillBrush, 14.2f, 3.3f, 6f, 6f);
-                g.FillEllipse(fillBrush, 9f, 14.5f, 6.2f, 6.2f);
+                g.DrawLine(pen, 12, 12, 6, 6.5f);
+                g.DrawLine(pen, 12, 12, 18.5f, 7);
+                g.DrawLine(pen, 12, 12, 6.5f, 18);
+                g.DrawLine(pen, 12, 12, 17.8f, 17.5f);
+                g.DrawEllipse(pen, 9.6f, 9.6f, 4.8f, 4.8f);
+                g.FillEllipse(fillBrush, 3.8f, 4.3f, 4.6f, 4.6f);
+                g.FillEllipse(fillBrush, 16.2f, 4.8f, 4.6f, 4.6f);
+                g.FillEllipse(fillBrush, 4.2f, 15.8f, 4.6f, 4.6f);
+                g.FillEllipse(fillBrush, 15.5f, 15.2f, 4.6f, 4.6f);
                 break;
             case MicaGlyph.CodeRepo:
                 DrawFolderOutline(g, pen);
@@ -194,14 +201,14 @@ public static class MicaIcons
                 g.DrawArc(pen, 9, 5.5f, 10, 12, 155, 160);
                 break;
             case MicaGlyph.ThemeLight:
-                g.DrawEllipse(pen, 8, 8, 8, 8);
+                g.DrawEllipse(pen, 8.2f, 8.2f, 7.6f, 7.6f);
                 for (var i = 0; i < 8; i++)
                 {
                     var angle = i * Math.PI / 4;
-                    var x1 = (float)(12 + Math.Cos(angle) * 6.4);
-                    var y1 = (float)(12 + Math.Sin(angle) * 6.4);
-                    var x2 = (float)(12 + Math.Cos(angle) * 9.2);
-                    var y2 = (float)(12 + Math.Sin(angle) * 9.2);
+                    var x1 = (float)(12 + Math.Cos(angle) * 6.5);
+                    var y1 = (float)(12 + Math.Sin(angle) * 6.5);
+                    var x2 = (float)(12 + Math.Cos(angle) * 9.0);
+                    var y2 = (float)(12 + Math.Sin(angle) * 9.0);
                     g.DrawLine(pen, x1, y1, x2, y2);
                 }
                 break;
@@ -214,6 +221,14 @@ public static class MicaIcons
                 g.DrawLines(pen, [new PointF(8, 5), new PointF(5, 5), new PointF(5, 19), new PointF(8, 19)]);
                 g.DrawLines(pen, [new PointF(16, 5), new PointF(19, 5), new PointF(19, 19), new PointF(16, 19)]);
                 g.DrawLine(pen, 9, 12, 15, 12);
+                break;
+            case MicaGlyph.Backlink:
+                g.DrawLine(pen, 19, 12, 6, 12);
+                g.DrawLines(pen, [new PointF(10.5f, 7.5f), new PointF(5.5f, 12), new PointF(10.5f, 16.5f)]);
+                break;
+            case MicaGlyph.CodeSymbol:
+                g.DrawLines(pen, [new PointF(9, 5), new PointF(6.5f, 5), new PointF(6.5f, 10.5f), new PointF(4.5f, 12), new PointF(6.5f, 13.5f), new PointF(6.5f, 19), new PointF(9, 19)]);
+                g.DrawLines(pen, [new PointF(15, 5), new PointF(17.5f, 5), new PointF(17.5f, 10.5f), new PointF(19.5f, 12), new PointF(17.5f, 13.5f), new PointF(17.5f, 19), new PointF(15, 19)]);
                 break;
         }
 

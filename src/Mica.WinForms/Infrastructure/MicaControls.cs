@@ -19,6 +19,28 @@ public static class MicaWindowChrome
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
+    [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetWindowTheme(IntPtr hwnd, string? pszSubAppName, string? pszSubIdList);
+
+    public static void ApplyScrollbarTheme(Control control, bool isDark)
+    {
+        if (!OperatingSystem.IsWindows() || !control.IsHandleCreated)
+        {
+            return;
+        }
+
+        try
+        {
+            _ = SetWindowTheme(control.Handle, isDark ? "DarkMode_Explorer" : "Explorer", null);
+            var dark = isDark ? 1 : 0;
+            _ = DwmSetWindowAttribute(control.Handle, DwmwaUseImmersiveDarkMode, ref dark, sizeof(int));
+        }
+        catch
+        {
+            // Ignore on unsupported Windows shells.
+        }
+    }
+
     public static void Apply(Form form, MicaPalette palette)
     {
         if (!OperatingSystem.IsWindows() || !form.IsHandleCreated)
@@ -401,10 +423,10 @@ public sealed class MicaIconButton : Control
         if (_isActive || _isHovered || _isPressed || !string.IsNullOrWhiteSpace(_badgeText))
         {
             var fillColor = _isActive
-                ? _palette.CardHover
-                : (_isHovered || _isPressed ? _palette.Card : Color.Transparent);
+                ? (_palette.IsDark ? Color.FromArgb(40, _palette.Accent) : Color.FromArgb(24, _palette.Accent))
+                : (_isHovered || _isPressed ? _palette.CardHover : Color.Transparent);
             var borderColor = _isActive
-                ? Color.FromArgb(150, _palette.Accent)
+                ? Color.FromArgb(165, _palette.Accent)
                 : (_isHovered ? _palette.Border : Color.Transparent);
 
             using var path = RoundedDrawHelper.CreatePath(rect, 7f);
@@ -441,5 +463,335 @@ public sealed class MicaIconButton : Control
         var x = (Width - _iconSize) / 2;
         var y = (Height - _iconSize) / 2;
         g.DrawImage(bmp, x, y, _iconSize, _iconSize);
+    }
+}
+
+public enum MicaButtonKind
+{
+    Secondary,
+    Primary,
+    Ghost,
+    Danger
+}
+
+/// <summary>
+/// Rounded custom-painted action button implementing IButtonControl so dialogs and forms get crisp rounded corners.
+/// </summary>
+public sealed class MicaButton : Control, IButtonControl
+{
+    private MicaPalette _palette = MicaPalette.CrystalCharcoalDark;
+    private MicaButtonKind _kind = MicaButtonKind.Secondary;
+    private MicaGlyph? _glyph;
+    private bool _isHovered;
+    private bool _isPressed;
+    private bool _isDefault;
+    private bool _alignLeft;
+    private int _cornerRadius = 7;
+
+    public MicaButton()
+    {
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.UserPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.ResizeRedraw |
+            ControlStyles.SupportsTransparentBackColor,
+            true);
+
+        Cursor = Cursors.Hand;
+        Font = new Font("Segoe UI Semibold", 9f);
+        Size = new Size(104, 30);
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public MicaButtonKind Kind
+    {
+        get => _kind;
+        set { _kind = value; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public MicaGlyph? Glyph
+    {
+        get => _glyph;
+        set { _glyph = value; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public int CornerRadius
+    {
+        get => _cornerRadius;
+        set { _cornerRadius = value; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool AlignLeft
+    {
+        get => _alignLeft;
+        set { _alignLeft = value; Invalidate(); }
+    }
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public DialogResult DialogResult { get; set; }
+
+    public void NotifyDefault(bool value)
+    {
+        _isDefault = value;
+        Invalidate();
+    }
+
+    public void PerformClick() => OnClick(EventArgs.Empty);
+
+    public void ApplyTheme(MicaPalette palette)
+    {
+        _palette = palette;
+        BackColor = Parent?.BackColor ?? palette.Canvas;
+        Invalidate();
+    }
+
+    protected override void OnTextChanged(EventArgs e)
+    {
+        base.OnTextChanged(e);
+        Invalidate();
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        _isHovered = true;
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _isHovered = false;
+        _isPressed = false;
+        Invalidate();
+    }
+
+    protected override void OnMouseDown(MouseEventArgs e)
+    {
+        base.OnMouseDown(e);
+        if (e.Button == MouseButtons.Left)
+        {
+            _isPressed = true;
+            Invalidate();
+        }
+    }
+
+    protected override void OnMouseUp(MouseEventArgs e)
+    {
+        base.OnMouseUp(e);
+        _isPressed = false;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+        g.Clear(Parent?.BackColor ?? _palette.Canvas);
+
+        var rect = new RectangleF(0.5f, 0.5f, Width - 1.5f, Height - 1.5f);
+        if (rect.Width <= 4 || rect.Height <= 4)
+        {
+            return;
+        }
+
+        Color fill;
+        Color border;
+        Color fg;
+
+        switch (_kind)
+        {
+            case MicaButtonKind.Primary:
+                fill = _isPressed ? Color.FromArgb(215, _palette.Accent) : _palette.Accent;
+                border = _isHovered ? _palette.Text : _palette.Accent;
+                fg = _palette.AccentText;
+                break;
+            case MicaButtonKind.Danger:
+                fill = _palette.Danger;
+                border = _isHovered ? _palette.Text : _palette.Danger;
+                fg = _palette.AccentText;
+                break;
+            case MicaButtonKind.Ghost:
+                fill = _isPressed ? _palette.Card : _isHovered ? _palette.CardHover : Color.Transparent;
+                border = _isHovered ? _palette.Border : Color.Transparent;
+                fg = _isHovered ? _palette.Text : _palette.Muted;
+                break;
+            default:
+                fill = _isPressed ? _palette.Card : _isHovered ? _palette.CardHover : _palette.Card;
+                border = _isHovered || _isDefault ? Color.FromArgb(150, _palette.Accent) : _palette.Border;
+                fg = _palette.Text;
+                break;
+        }
+
+        using (var path = RoundedDrawHelper.CreatePath(rect, _cornerRadius))
+        {
+            if (fill != Color.Transparent)
+            {
+                using var brush = new SolidBrush(fill);
+                g.FillPath(brush, path);
+            }
+
+            if (border != Color.Transparent)
+            {
+                using var pen = new Pen(border, 1f);
+                g.DrawPath(pen, path);
+            }
+        }
+
+        const int iconSz = 14;
+        if (_glyph.HasValue)
+        {
+            var textSize = TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding);
+            var totalW = iconSz + 6 + textSize.Width;
+            var startX = _alignLeft ? 8 : Math.Max(8, (Width - totalW) / 2);
+            using var iconBmp = MicaIcons.Render(_glyph.Value, fg, iconSz, _palette.Accent);
+            g.DrawImage(iconBmp, startX, (Height - iconSz) / 2, iconSz, iconSz);
+            TextRenderer.DrawText(
+                g,
+                Text,
+                Font,
+                new Rectangle(startX + iconSz + 6, 0, Math.Max(10, Width - startX - iconSz - 8), Height),
+                fg,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            return;
+        }
+
+        TextRenderer.DrawText(
+            g,
+            Text,
+            Font,
+            ClientRectangle,
+            fg,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+}
+
+/// <summary>
+/// Compact modern pill toggle switch replacing bulky default WinForms ToggleSwitch controls.
+/// </summary>
+public sealed class MicaTogglePill : Control
+{
+    private MicaPalette _palette = MicaPalette.CrystalCharcoalDark;
+    private bool _isOn;
+    private bool _isHovered;
+
+    public MicaTogglePill()
+    {
+        SetStyle(
+            ControlStyles.AllPaintingInWmPaint |
+            ControlStyles.UserPaint |
+            ControlStyles.OptimizedDoubleBuffer |
+            ControlStyles.ResizeRedraw |
+            ControlStyles.SupportsTransparentBackColor,
+            true);
+
+        Cursor = Cursors.Hand;
+        Font = new Font("Segoe UI Semibold", 8.5f);
+        Size = new Size(76, 26);
+    }
+
+    public event EventHandler? Toggled;
+
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool IsOn
+    {
+        get => _isOn;
+        set
+        {
+            if (_isOn == value)
+            {
+                return;
+            }
+
+            _isOn = value;
+            Invalidate();
+        }
+    }
+
+    public void ApplyTheme(MicaPalette palette)
+    {
+        _palette = palette;
+        BackColor = Parent?.BackColor ?? palette.Canvas;
+        Invalidate();
+    }
+
+    protected override void OnTextChanged(EventArgs e)
+    {
+        base.OnTextChanged(e);
+        Invalidate();
+    }
+
+    protected override void OnMouseEnter(EventArgs e)
+    {
+        base.OnMouseEnter(e);
+        _isHovered = true;
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _isHovered = false;
+        Invalidate();
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        base.OnClick(e);
+        _isOn = !_isOn;
+        Invalidate();
+        Toggled?.Invoke(this, EventArgs.Empty);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.Clear(Parent?.BackColor ?? _palette.Canvas);
+
+        const int pillW = 34;
+        const int pillH = 18;
+        var pillY = (Height - pillH) / 2f;
+        var trackRect = new RectangleF(1f, pillY, pillW, pillH);
+
+        var trackColor = _isOn ? _palette.Accent : _palette.Card;
+        var borderColor = _isOn ? _palette.Accent : (_isHovered ? Color.FromArgb(140, _palette.Accent) : _palette.Border);
+
+        using (var path = RoundedDrawHelper.CreatePath(trackRect, pillH / 2f))
+        {
+            using (var fill = new SolidBrush(trackColor))
+            {
+                g.FillPath(fill, path);
+            }
+
+            using (var pen = new Pen(borderColor, 1f))
+            {
+                g.DrawPath(pen, path);
+            }
+        }
+
+        var thumbD = 12f;
+        var thumbX = _isOn ? (1f + pillW - thumbD - 3f) : 4f;
+        var thumbY = pillY + (pillH - thumbD) / 2f;
+        using (var thumbBrush = new SolidBrush(_isOn ? _palette.AccentText : _palette.Muted))
+        {
+            g.FillEllipse(thumbBrush, thumbX, thumbY, thumbD, thumbD);
+        }
+
+        if (!string.IsNullOrWhiteSpace(Text))
+        {
+            TextRenderer.DrawText(
+                g,
+                Text,
+                Font,
+                new Rectangle(pillW + 8, 0, Math.Max(10, Width - pillW - 8), Height),
+                _isOn ? _palette.Text : _palette.Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
     }
 }
