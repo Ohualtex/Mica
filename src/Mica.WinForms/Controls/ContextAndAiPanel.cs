@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using DevExpress.Utils;
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
 using DevExpress.XtraTab;
@@ -22,14 +24,14 @@ public sealed class ContextAndAiPanel : XtraUserControl
         public override string ToString() => Name;
     }
 
-    private sealed record LinkDisplay(FileLink Link, string StatusLabel)
+    private sealed record LinkDisplay(FileLink Link, string StatusLabel, bool IsDetached)
     {
-        public override string ToString() => $"[{StatusLabel}] {Link.DisplayName} — {Link.OriginalPath}";
+        public override string ToString() => $"{Link.DisplayName} ({StatusLabel})";
     }
 
-    private sealed record RelationDisplay(Guid TargetId, string Summary)
+    private sealed record RelationDisplay(Guid TargetId, string Arrow, string Label, string TargetName)
     {
-        public override string ToString() => Summary;
+        public override string ToString() => $"{Arrow} [{Label}] {TargetName}";
     }
 
     private sealed record RepoFolderChoice(string RootPath, string DisplayName)
@@ -37,64 +39,225 @@ public sealed class ContextAndAiPanel : XtraUserControl
         public override string ToString() => DisplayName;
     }
 
+    private sealed record ActivityLogDisplay(string TimeText, string ActionType, string Summary)
+    {
+        public override string ToString() => $"{TimeText} [{ActionType}] {Summary}";
+    }
+
+    /// <summary>
+    /// Custom underline tab strip replacing legacy sharp XtraTabControl headers while keeping XtraTabControl as page host.
+    /// </summary>
+    private sealed class InspectorTabStrip : Control
+    {
+        private MicaPalette _palette = MicaPalette.CrystalCharcoalDark;
+        private string[] _labels = ["Context", "Codebase", "AI", "Activity"];
+        private int _selectedIndex;
+        private int _hoveredIndex = -1;
+
+        public InspectorTabStrip()
+        {
+            SetStyle(
+                ControlStyles.AllPaintingInWmPaint |
+                ControlStyles.UserPaint |
+                ControlStyles.OptimizedDoubleBuffer |
+                ControlStyles.ResizeRedraw,
+                true);
+            Dock = DockStyle.Top;
+            Height = 38;
+            Cursor = Cursors.Hand;
+            Font = new Font("Segoe UI Semibold", 8.75f);
+        }
+
+        public event EventHandler<int>? TabSelected;
+
+        [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+        public int SelectedIndex
+        {
+            get => _selectedIndex;
+            set
+            {
+                if (_selectedIndex != value)
+                {
+                    _selectedIndex = Math.Clamp(value, 0, _labels.Length - 1);
+                    Invalidate();
+                }
+            }
+        }
+
+        public void SetLabels(params string[] labels)
+        {
+            if (labels.Length > 0)
+            {
+                _labels = labels;
+                Invalidate();
+            }
+        }
+
+        public void ApplyTheme(MicaPalette palette)
+        {
+            _palette = palette;
+            BackColor = palette.Sidebar;
+            Invalidate();
+        }
+
+        private int HitTest(int x)
+        {
+            if (_labels.Length == 0 || Width <= 0)
+            {
+                return -1;
+            }
+
+            var tabW = (float)Width / _labels.Length;
+            return Math.Clamp((int)(x / tabW), 0, _labels.Length - 1);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            var idx = HitTest(e.X);
+            if (idx != _hoveredIndex)
+            {
+                _hoveredIndex = idx;
+                Invalidate();
+            }
+        }
+
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);
+            _hoveredIndex = -1;
+            Invalidate();
+        }
+
+        protected override void OnMouseClick(MouseEventArgs e)
+        {
+            base.OnMouseClick(e);
+            if (e.Button != MouseButtons.Left)
+            {
+                return;
+            }
+
+            var idx = HitTest(e.X);
+            if (idx >= 0 && idx < _labels.Length)
+            {
+                _selectedIndex = idx;
+                Invalidate();
+                TabSelected?.Invoke(this, idx);
+            }
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(_palette.Sidebar);
+
+            using (var borderPen = new Pen(_palette.Border, 1f))
+            {
+                g.DrawLine(borderPen, 0, Height - 1, Width, Height - 1);
+            }
+
+            if (_labels.Length == 0)
+            {
+                return;
+            }
+
+            var tabW = Width / (float)_labels.Length;
+            for (var i = 0; i < _labels.Length; i++)
+            {
+                var x = (int)Math.Round(i * tabW);
+                var w = (int)Math.Round((i + 1) * tabW) - x;
+                var rect = new Rectangle(x, 0, w, Height - 2);
+                var active = i == _selectedIndex;
+                var hovered = i == _hoveredIndex;
+
+                var fg = active ? _palette.Text : (hovered ? _palette.Text : _palette.Muted);
+                TextRenderer.DrawText(
+                    g,
+                    _labels[i],
+                    Font,
+                    rect,
+                    fg,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+                if (active)
+                {
+                    using var accentBrush = new SolidBrush(_palette.Accent);
+                    g.FillRectangle(accentBrush, x + 8, Height - 3, Math.Max(12, w - 16), 2);
+                }
+            }
+        }
+    }
+
     private readonly WorkspaceShellContext _context;
+    private readonly InspectorTabStrip _tabStrip;
     private readonly XtraTabControl _tabs;
     private readonly XtraTabPage _tabContext;
     private readonly XtraTabPage _tabCodebase;
     private readonly XtraTabPage _tabAi;
     private readonly XtraTabPage _tabLogs;
 
-    private readonly Panel _cardSpaces;
-    private readonly Panel _cardFiles;
-    private readonly Panel _cardRelations;
-    private readonly Panel _cardSpaceRelations;
+    private readonly MicaCardPanel _cardSpaces;
+    private readonly MicaCardPanel _cardFiles;
+    private readonly MicaCardPanel _cardRelations;
+    private readonly MicaCardPanel _cardSpaceRelations;
 
     private readonly LabelControl _lblSpacesCap;
     private readonly ListBoxControl _lstSpaces;
     private readonly ComboBoxEdit _cmbAvailableSpaces;
-    private readonly SimpleButton _btnAssignSpace;
-    private readonly SimpleButton _btnRemoveSpace;
+    private readonly MicaRoundedBox _cmbSpacesBox;
+    private readonly MicaButton _btnAssignSpace;
+    private readonly MicaButton _btnRemoveSpace;
 
     private readonly LabelControl _lblFilesCap;
     private readonly ListBoxControl _lstFiles;
-    private readonly SimpleButton _btnAttachFile;
-    private readonly SimpleButton _btnOpenFile;
-    private readonly SimpleButton _btnRelinkFile;
-    private readonly SimpleButton _btnVerifyLinks;
+    private readonly MicaButton _btnAttachFile;
+    private readonly MicaButton _btnOpenFile;
+    private readonly MicaButton _btnRelinkFile;
+    private readonly MicaButton _btnVerifyLinks;
 
     private readonly LabelControl _lblRelationsCap;
     private readonly ListBoxControl _lstRelations;
-    private readonly SimpleButton _btnAddRelation;
+    private readonly MicaButton _btnAddRelation;
 
     private readonly LabelControl _lblSpaceRelationsCap;
     private readonly ListBoxControl _lstSpaceRelations;
-    private readonly SimpleButton _btnAddSpaceRelation;
+    private readonly MicaButton _btnAddSpaceRelation;
 
     // Codebase Explorer controls
     private readonly ComboBoxEdit _cmbRepoFolders;
-    private readonly SimpleButton _btnAttachCodeFolder;
-    private readonly SimpleButton _btnOpenVsCode;
-    private readonly SimpleButton _btnCreateLinkedTask;
-    private readonly SimpleButton _btnInsertRef;
+    private readonly MicaRoundedBox _cmbRepoBox;
+    private readonly MicaButton _btnAttachCodeFolder;
+    private readonly MicaButton _btnOpenVsCode;
+    private readonly MicaButton _btnCreateLinkedTask;
+    private readonly MicaButton _btnInsertRef;
     private readonly LabelControl _lblCodeHint;
     private readonly ListBoxControl _lstCodeTree;
+    private readonly MicaRoundedBox _codeTreeBox;
     private readonly LabelControl _lblCodePreviewMeta;
     private readonly FlowLayoutPanel _codeSymbolsPanel;
     private readonly RichTextBox _rtfCodePreview;
+    private readonly MicaRoundedBox _codePreviewBox;
     private IReadOnlyList<CodeSymbolEntry> _currentSymbols = [];
     private List<CodeTreeEntry> _codeEntries = [];
     private CodeTreeEntry? _selectedCodeEntry;
     private bool _suppressRepoSelection;
 
+    // AI Assistant controls
     private readonly LabelControl _lblAiHint;
-    private readonly SimpleButton _btnSummarize;
-    private readonly SimpleButton _btnSuggestTags;
-    private readonly SimpleButton _btnDevPlan;
+    private readonly MicaButton _btnSummarize;
+    private readonly MicaButton _btnSuggestTags;
+    private readonly MicaButton _btnDevPlan;
     private readonly TextEdit _txtAskPrompt;
-    private readonly SimpleButton _btnAskWorkspace;
+    private readonly MicaRoundedBox _askPromptBox;
+    private readonly MicaButton _btnAskWorkspace;
+    private readonly RichTextBox _rtfAiOutput;
+    private readonly MicaRoundedBox _aiOutputBox;
+    private readonly MicaCardPanel _cardSuggestedTags;
+    private readonly LabelControl _lblSuggestedTagsCap;
     private readonly CheckedListBoxControl _chkSuggestedTags;
-    private readonly SimpleButton _btnApplyTags;
-    private readonly MemoEdit _memoAiOutput;
+    private readonly MicaButton _btnApplyTags;
+    private bool _aiHasOutput;
 
     private readonly ListBoxControl _lstActivityLogs;
 
@@ -106,14 +269,30 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _context = context;
         Dock = DockStyle.Fill;
 
-        _tabs = new XtraTabControl { Dock = DockStyle.Fill, BorderStyle = BorderStyles.NoBorder };
+        _tabStrip = new InspectorTabStrip();
+        _tabs = new XtraTabControl
+        {
+            Dock = DockStyle.Fill,
+            BorderStyle = BorderStyles.NoBorder,
+            BorderStylePage = BorderStyles.NoBorder,
+            ShowTabHeader = DefaultBoolean.False
+        };
         _tabContext = new XtraTabPage();
         _tabCodebase = new XtraTabPage();
         _tabAi = new XtraTabPage();
         _tabLogs = new XtraTabPage();
 
-        // --- Tab 1: Scrollable Cards for Context & Files ---
-        var ctxScroll = new XtraScrollableControl { Dock = DockStyle.Fill, Padding = new Padding(10) };
+        _tabStrip.TabSelected += (_, idx) =>
+        {
+            if (idx >= 0 && idx < _tabs.TabPages.Count)
+            {
+                _tabs.SelectedTabPageIndex = idx;
+            }
+        };
+        _tabs.SelectedPageChanged += (_, _) => _tabStrip.SelectedIndex = _tabs.SelectedTabPageIndex;
+
+        // --- Tab 1: Scrollable Rounded Cards for Context & Files ---
+        var ctxScroll = new XtraScrollableControl { Dock = DockStyle.Fill, Padding = new Padding(10, 10, 10, 10) };
         var ctxStack = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
@@ -121,31 +300,50 @@ public sealed class ContextAndAiPanel : XtraUserControl
             ColumnCount = 1,
             RowCount = 4
         };
+        ctxStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
+        // Spaces Card
         _lblSpacesCap = CreateSectionHeader();
-        _lstSpaces = new ListBoxControl { Dock = DockStyle.Top, Height = 72 };
-        _cmbAvailableSpaces = new ComboBoxEdit { Width = 140 };
+        _lstSpaces = new ListBoxControl { Dock = DockStyle.Top, Height = 68, ItemHeight = 24, BorderStyle = BorderStyles.NoBorder };
+        _lstSpaces.DrawItem += OnDrawSpaceItem;
+        _cmbAvailableSpaces = new ComboBoxEdit { Dock = DockStyle.Fill };
         _cmbAvailableSpaces.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
-        _btnAssignSpace = new SimpleButton { Size = new Size(96, 26) };
-        _btnRemoveSpace = new SimpleButton { Size = new Size(74, 26) };
+        _cmbSpacesBox = new MicaRoundedBox(_cmbAvailableSpaces, 6, new Padding(8, 3, 6, 3)) { Dock = DockStyle.Top, Height = 29, Margin = new Padding(0, 6, 0, 6) };
+        _btnAssignSpace = new MicaButton { Dock = DockStyle.Fill, Height = 28, Kind = MicaButtonKind.Primary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.5f), Margin = new Padding(0, 0, 4, 0) };
+        _btnRemoveSpace = new MicaButton { Dock = DockStyle.Fill, Height = 28, Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.5f), Margin = new Padding(4, 0, 0, 0) };
         _btnAssignSpace.Click += async (_, _) => await AssignSpaceAsync();
         _btnRemoveSpace.Click += async (_, _) => await RemoveSpaceAsync();
-        _cardSpaces = WrapCard(_lblSpacesCap, _lstSpaces, WrapRow(_cmbAvailableSpaces, _btnAssignSpace, _btnRemoveSpace));
+        var spacesFooter = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 2, Margin = new Padding(0, 4, 0, 0) };
+        spacesFooter.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        spacesFooter.Controls.Add(_cmbSpacesBox, 0, 0);
+        spacesFooter.Controls.Add(CreateEqualRow(_btnAssignSpace, _btnRemoveSpace), 0, 1);
+        _cardSpaces = WrapCard(_lblSpacesCap, _lstSpaces, spacesFooter);
 
+        // Linked Files Card (2x2 balanced button grid — Verify Links never clips!)
         _lblFilesCap = CreateSectionHeader();
-        _lstFiles = new ListBoxControl { Dock = DockStyle.Top, Height = 86 };
-        _btnAttachFile = new SimpleButton { Size = new Size(106, 26) };
-        _btnOpenFile = new SimpleButton { Size = new Size(58, 26) };
-        _btnRelinkFile = new SimpleButton { Size = new Size(82, 26) };
-        _btnVerifyLinks = new SimpleButton { Size = new Size(92, 26) };
+        _lstFiles = new ListBoxControl { Dock = DockStyle.Top, Height = 88, ItemHeight = 28, BorderStyle = BorderStyles.NoBorder };
+        _lstFiles.DrawItem += OnDrawFileItem;
+        _btnAttachFile = new MicaButton { Dock = DockStyle.Fill, Height = 28, Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(0, 0, 4, 4) };
+        _btnOpenFile = new MicaButton { Dock = DockStyle.Fill, Height = 28, Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(4, 0, 0, 4) };
+        _btnRelinkFile = new MicaButton { Dock = DockStyle.Fill, Height = 28, Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(0, 2, 4, 0) };
+        _btnVerifyLinks = new MicaButton { Dock = DockStyle.Fill, Height = 28, Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(4, 2, 0, 0) };
         _btnAttachFile.Click += async (_, _) => await AttachFileToCurrentItemAsync();
         _btnOpenFile.Click += (_, _) => OpenSelectedFile();
         _btnRelinkFile.Click += async (_, _) => await RelinkSelectedFileAsync();
         _btnVerifyLinks.Click += async (_, _) => await VerifyAllLinksAsync();
-        _cardFiles = WrapCard(_lblFilesCap, _lstFiles, WrapRow(_btnAttachFile, _btnOpenFile, _btnRelinkFile, _btnVerifyLinks));
+        var filesGrid = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 2, RowCount = 2, Margin = new Padding(0, 6, 0, 0) };
+        filesGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 54f));
+        filesGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 46f));
+        filesGrid.Controls.Add(_btnAttachFile, 0, 0);
+        filesGrid.Controls.Add(_btnOpenFile, 1, 0);
+        filesGrid.Controls.Add(_btnRelinkFile, 0, 1);
+        filesGrid.Controls.Add(_btnVerifyLinks, 1, 1);
+        _cardFiles = WrapCard(_lblFilesCap, _lstFiles, filesGrid);
 
+        // Relations Card
         _lblRelationsCap = CreateSectionHeader();
-        _lstRelations = new ListBoxControl { Dock = DockStyle.Top, Height = 84 };
+        _lstRelations = new ListBoxControl { Dock = DockStyle.Top, Height = 78, ItemHeight = 24, BorderStyle = BorderStyles.NoBorder };
+        _lstRelations.DrawItem += OnDrawRelationItem;
         _lstRelations.DoubleClick += (_, _) =>
         {
             if (_lstRelations.SelectedItem is RelationDisplay rel)
@@ -153,12 +351,16 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 ItemNavigationRequested?.Invoke(this, rel.TargetId);
             }
         };
-        _btnAddRelation = new SimpleButton { Size = new Size(105, 26) };
+        _btnAddRelation = new MicaButton { Dock = DockStyle.Left, Size = new Size(124, 28), Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.25f) };
         _btnAddRelation.Click += async (_, _) => await AddRelationAsync();
-        _cardRelations = WrapCard(_lblRelationsCap, _lstRelations, WrapRow(_btnAddRelation));
+        var relFooter = new Panel { Dock = DockStyle.Top, Height = 32, Padding = new Padding(0, 4, 0, 0) };
+        relFooter.Controls.Add(_btnAddRelation);
+        _cardRelations = WrapCard(_lblRelationsCap, _lstRelations, relFooter);
 
+        // Space Relations Card
         _lblSpaceRelationsCap = CreateSectionHeader();
-        _lstSpaceRelations = new ListBoxControl { Dock = DockStyle.Top, Height = 74 };
+        _lstSpaceRelations = new ListBoxControl { Dock = DockStyle.Top, Height = 68, ItemHeight = 24, BorderStyle = BorderStyles.NoBorder };
+        _lstSpaceRelations.DrawItem += OnDrawRelationItem;
         _lstSpaceRelations.DoubleClick += (_, _) =>
         {
             if (_lstSpaceRelations.SelectedItem is RelationDisplay rel)
@@ -166,9 +368,11 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 SpaceNavigationRequested?.Invoke(this, rel.TargetId);
             }
         };
-        _btnAddSpaceRelation = new SimpleButton { Size = new Size(135, 26) };
+        _btnAddSpaceRelation = new MicaButton { Dock = DockStyle.Left, Size = new Size(146, 28), Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.25f) };
         _btnAddSpaceRelation.Click += async (_, _) => await AddSpaceRelationAsync();
-        _cardSpaceRelations = WrapCard(_lblSpaceRelationsCap, _lstSpaceRelations, WrapRow(_btnAddSpaceRelation));
+        var spRelFooter = new Panel { Dock = DockStyle.Top, Height = 32, Padding = new Padding(0, 4, 0, 0) };
+        spRelFooter.Controls.Add(_btnAddSpaceRelation);
+        _cardSpaceRelations = WrapCard(_lblSpaceRelationsCap, _lstSpaceRelations, spRelFooter);
 
         ctxStack.Controls.Add(_cardSpaces, 0, 0);
         ctxStack.Controls.Add(_cardFiles, 0, 1);
@@ -185,13 +389,14 @@ public sealed class ContextAndAiPanel : XtraUserControl
             ColumnCount = 1,
             RowCount = 7
         };
+        codeLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        codeLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 46f));
+        codeLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 44f));
         codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         codeLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        codeLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 54f));
+        codeLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 56f));
 
         _cmbRepoFolders = new ComboBoxEdit { Dock = DockStyle.Fill };
         _cmbRepoFolders.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
@@ -202,11 +407,12 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 LoadSelectedRepoTree();
             }
         };
+        _cmbRepoBox = new MicaRoundedBox(_cmbRepoFolders, 6, new Padding(8, 3, 6, 3)) { Dock = DockStyle.Fill, Height = 29, Margin = new Padding(0, 0, 0, 6) };
 
-        _btnAttachCodeFolder = new SimpleButton { Size = new Size(92, 26) };
-        _btnOpenVsCode = new SimpleButton { Size = new Size(68, 26) };
-        _btnCreateLinkedTask = new SimpleButton { Size = new Size(104, 26), Enabled = false };
-        _btnInsertRef = new SimpleButton { Size = new Size(84, 26), Enabled = false };
+        _btnAttachCodeFolder = new MicaButton { Dock = DockStyle.Fill, Height = 27, Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8f), Margin = new Padding(0, 0, 4, 0) };
+        _btnOpenVsCode = new MicaButton { Dock = DockStyle.Fill, Height = 27, Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8f), Margin = new Padding(0, 0, 4, 0) };
+        _btnCreateLinkedTask = new MicaButton { Dock = DockStyle.Fill, Height = 27, Kind = MicaButtonKind.Primary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8f), Enabled = false, Margin = new Padding(0, 0, 4, 0) };
+        _btnInsertRef = new MicaButton { Dock = DockStyle.Fill, Height = 27, Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8f), Enabled = false, Margin = new Padding(0) };
         _btnAttachCodeFolder.Click += async (_, _) => await AttachCodeFolderAsync();
         _btnOpenVsCode.Click += (_, _) => OpenCurrentCodeInVsCode();
         _btnCreateLinkedTask.Click += (_, _) => CreateLinkedTaskFromSelectedCodeFile();
@@ -218,13 +424,24 @@ public sealed class ContextAndAiPanel : XtraUserControl
             }
         };
 
-        _lblCodeHint = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Vertical, Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 6) };
+        var codeActionRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 4, RowCount = 1, Margin = new Padding(0, 0, 0, 6) };
+        codeActionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 24f));
+        codeActionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 24f));
+        codeActionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26f));
+        codeActionRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 26f));
+        codeActionRow.Controls.Add(_btnAttachCodeFolder, 0, 0);
+        codeActionRow.Controls.Add(_btnOpenVsCode, 1, 0);
+        codeActionRow.Controls.Add(_btnCreateLinkedTask, 2, 0);
+        codeActionRow.Controls.Add(_btnInsertRef, 3, 0);
+
+        _lblCodeHint = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Vertical, Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 6) };
         _lstCodeTree = new ListBoxControl { Dock = DockStyle.Fill, ItemHeight = 24, BorderStyle = BorderStyles.NoBorder };
         _lstCodeTree.DrawItem += OnDrawCodeTreeItem;
         _lstCodeTree.SelectedIndexChanged += (_, _) => PreviewSelectedCodeEntry();
+        _codeTreeBox = new MicaRoundedBox(_lstCodeTree, 7, new Padding(3)) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 4) };
 
-        _lblCodePreviewMeta = new LabelControl { Dock = DockStyle.Fill, Margin = new Padding(0, 6, 0, 4) };
-        _lblCodePreviewMeta.Appearance.Font = new Font("Segoe UI Semibold", 8.5f);
+        _lblCodePreviewMeta = new LabelControl { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 0, 4) };
+        _lblCodePreviewMeta.Appearance.Font = new Font("Segoe UI Semibold", 8.25f);
         _codeSymbolsPanel = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
@@ -242,14 +459,15 @@ public sealed class ContextAndAiPanel : XtraUserControl
             Font = new Font("Consolas", 8.75f),
             ScrollBars = RichTextBoxScrollBars.Both
         };
+        _codePreviewBox = new MicaRoundedBox(_rtfCodePreview, 7, new Padding(6, 5, 4, 5)) { Dock = DockStyle.Fill, Margin = new Padding(0) };
 
-        codeLayout.Controls.Add(new MicaRoundedBox(_cmbRepoFolders, 6, new Padding(8, 3, 6, 3)) { Dock = DockStyle.Fill, Height = 28 }, 0, 0);
-        codeLayout.Controls.Add(WrapRow(_btnAttachCodeFolder, _btnOpenVsCode, _btnCreateLinkedTask, _btnInsertRef), 0, 1);
+        codeLayout.Controls.Add(_cmbRepoBox, 0, 0);
+        codeLayout.Controls.Add(codeActionRow, 0, 1);
         codeLayout.Controls.Add(_lblCodeHint, 0, 2);
-        codeLayout.Controls.Add(_lstCodeTree, 0, 3);
+        codeLayout.Controls.Add(_codeTreeBox, 0, 3);
         codeLayout.Controls.Add(_lblCodePreviewMeta, 0, 4);
         codeLayout.Controls.Add(_codeSymbolsPanel, 0, 5);
-        codeLayout.Controls.Add(_rtfCodePreview, 0, 6);
+        codeLayout.Controls.Add(_codePreviewBox, 0, 6);
         _tabCodebase.Controls.Add(codeLayout);
 
         // --- Tab 3: AI Assistant (BYOK) ---
@@ -258,54 +476,79 @@ public sealed class ContextAndAiPanel : XtraUserControl
             Dock = DockStyle.Fill,
             Padding = new Padding(10),
             ColumnCount = 1,
-            RowCount = 6
+            RowCount = 5
         };
+        aiLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         aiLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         aiLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         aiLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         aiLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 58f));
         aiLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 42f));
-        aiLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
-        _lblAiHint = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Vertical, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6) };
-        _btnSummarize = new SimpleButton { Size = new Size(106, 28) };
-        _btnSuggestTags = new SimpleButton { Size = new Size(106, 28) };
-        _btnDevPlan = new SimpleButton { Size = new Size(92, 28) };
+        _lblAiHint = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Vertical, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8) };
+        _btnSummarize = new MicaButton { Dock = DockStyle.Fill, Height = 28, Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(0, 0, 4, 0) };
+        _btnSuggestTags = new MicaButton { Dock = DockStyle.Fill, Height = 28, Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(2, 0, 2, 0) };
+        _btnDevPlan = new MicaButton { Dock = DockStyle.Fill, Height = 28, Kind = MicaButtonKind.Secondary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(4, 0, 0, 0) };
         _btnSummarize.Click += async (_, _) => await RunAiTaskAsync(AiTaskKind.Summarize);
         _btnSuggestTags.Click += async (_, _) => await RunAiTaskAsync(AiTaskKind.SuggestMetadata);
         _btnDevPlan.Click += async (_, _) => await RunDevPlanAiAsync();
-        var aiActionRow = WrapRow(_btnSummarize, _btnSuggestTags, _btnDevPlan);
+        var aiActionRow = CreateEqualRow(_btnSummarize, _btnSuggestTags, _btnDevPlan);
+        aiActionRow.Margin = new Padding(0, 0, 0, 8);
 
         _txtAskPrompt = new TextEdit { Dock = DockStyle.Fill };
-        _btnAskWorkspace = new SimpleButton { Size = new Size(112, 26) };
+        _askPromptBox = new MicaRoundedBox(_txtAskPrompt, 6, new Padding(8, 4, 6, 3)) { Dock = DockStyle.Fill, Height = 30, Margin = new Padding(0, 0, 6, 0) };
+        _btnAskWorkspace = new MicaButton { Size = new Size(92, 30), Kind = MicaButtonKind.Primary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.5f), Margin = new Padding(0) };
         _btnAskWorkspace.Click += async (_, _) => await AskWorkspaceAsync();
-        var askRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 4, 0, 6) };
+        var askRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 8) };
         askRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         askRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        askRow.Controls.Add(new MicaRoundedBox(_txtAskPrompt, 6, new Padding(8, 3, 6, 3)) { Dock = DockStyle.Fill, Height = 28 }, 0, 0);
+        askRow.Controls.Add(_askPromptBox, 0, 0);
         askRow.Controls.Add(_btnAskWorkspace, 1, 0);
 
-        _memoAiOutput = new MemoEdit { Dock = DockStyle.Fill };
-        _memoAiOutput.Properties.ReadOnly = true;
+        _rtfAiOutput = new RichTextBox
+        {
+            Dock = DockStyle.Fill,
+            BorderStyle = System.Windows.Forms.BorderStyle.None,
+            ReadOnly = true,
+            WordWrap = true,
+            DetectUrls = false,
+            Font = new Font("Segoe UI", 9f),
+            ScrollBars = RichTextBoxScrollBars.Vertical
+        };
+        _aiOutputBox = new MicaRoundedBox(_rtfAiOutput, 8, new Padding(10, 8, 6, 8)) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8) };
 
+        _lblSuggestedTagsCap = CreateSectionHeader();
         _chkSuggestedTags = new CheckedListBoxControl { Dock = DockStyle.Fill, BorderStyle = BorderStyles.NoBorder };
-        _btnApplyTags = new SimpleButton { Dock = DockStyle.Right, Size = new Size(155, 28), Enabled = false };
+        _btnApplyTags = new MicaButton { Dock = DockStyle.Right, Size = new Size(168, 28), Kind = MicaButtonKind.Primary, CornerRadius = 6, Font = new Font("Segoe UI Semibold", 8.5f), Enabled = false };
         _btnApplyTags.Click += async (_, _) => await ApplySelectedTagsAsync();
+        var tagsFooter = new Panel { Dock = DockStyle.Bottom, Height = 34, Padding = new Padding(0, 6, 0, 0) };
+        tagsFooter.Controls.Add(_btnApplyTags);
+        _cardSuggestedTags = new MicaCardPanel { Dock = DockStyle.Fill, CornerRadius = 8, Padding = new Padding(10), Margin = new Padding(0) };
+        _cardSuggestedTags.Controls.Add(_chkSuggestedTags);
+        _cardSuggestedTags.Controls.Add(tagsFooter);
+        _cardSuggestedTags.Controls.Add(_lblSuggestedTagsCap);
+        _lblSuggestedTagsCap.Dock = DockStyle.Top;
 
         aiLayout.Controls.Add(_lblAiHint, 0, 0);
         aiLayout.Controls.Add(aiActionRow, 0, 1);
         aiLayout.Controls.Add(askRow, 0, 2);
-        aiLayout.Controls.Add(_memoAiOutput, 0, 3);
-        aiLayout.Controls.Add(_chkSuggestedTags, 0, 4);
-        aiLayout.Controls.Add(_btnApplyTags, 0, 5);
+        aiLayout.Controls.Add(_aiOutputBox, 0, 3);
+        aiLayout.Controls.Add(_cardSuggestedTags, 0, 4);
         _tabAi.Controls.Add(aiLayout);
 
-        // --- Tab 4: Activity Log ---
-        _lstActivityLogs = new ListBoxControl { Dock = DockStyle.Fill, BorderStyle = BorderStyles.NoBorder };
+        // --- Tab 4: Activity Log (Custom Drawn Timeline) ---
+        _lstActivityLogs = new ListBoxControl
+        {
+            Dock = DockStyle.Fill,
+            BorderStyle = BorderStyles.NoBorder,
+            ItemHeight = 48
+        };
+        _lstActivityLogs.DrawItem += OnDrawActivityLogItem;
         _tabLogs.Controls.Add(_lstActivityLogs);
 
         _tabs.TabPages.AddRange([_tabContext, _tabCodebase, _tabAi, _tabLogs]);
         Controls.Add(_tabs);
+        Controls.Add(_tabStrip);
     }
 
     public event EventHandler? WorkspaceMutated;
@@ -318,17 +561,20 @@ public sealed class ContextAndAiPanel : XtraUserControl
     {
         var p = theme.Current;
         BackColor = p.Sidebar;
+        _tabStrip.ApplyTheme(p);
         _tabContext.BackColor = p.Sidebar;
         _tabCodebase.BackColor = p.Sidebar;
         _tabAi.BackColor = p.Sidebar;
         _tabLogs.BackColor = p.Sidebar;
 
-        foreach (var card in new[] { _cardSpaces, _cardFiles, _cardRelations, _cardSpaceRelations })
+        foreach (var card in new[] { _cardSpaces, _cardFiles, _cardRelations, _cardSpaceRelations, _cardSuggestedTags })
         {
-            card.BackColor = p.Canvas;
+            card.FillOverride = p.Canvas;
+            card.BorderOverride = p.Border;
+            card.ApplyTheme(p);
         }
 
-        foreach (var lbl in new[] { _lblSpacesCap, _lblFilesCap, _lblRelationsCap, _lblSpaceRelationsCap, _lblAiHint, _lblCodeHint, _lblCodePreviewMeta })
+        foreach (var lbl in new[] { _lblSpacesCap, _lblFilesCap, _lblRelationsCap, _lblSpaceRelationsCap, _lblSuggestedTagsCap, _lblAiHint, _lblCodeHint, _lblCodePreviewMeta })
         {
             lbl.Appearance.ForeColor = p.Muted;
             lbl.Appearance.Options.UseForeColor = true;
@@ -342,29 +588,44 @@ public sealed class ContextAndAiPanel : XtraUserControl
         theme.StyleListBox(_lstActivityLogs, p.Sidebar);
         theme.StyleListBox(_chkSuggestedTags, p.Canvas);
 
+        _codeTreeBox.FillOverride = p.Canvas;
+        _codeTreeBox.ApplyTheme(p);
+        _codePreviewBox.FillOverride = p.Canvas;
+        _codePreviewBox.ApplyTheme(p);
+        _aiOutputBox.FillOverride = p.Canvas;
+        _aiOutputBox.ApplyTheme(p);
+
         theme.StyleRichTextBox(_rtfCodePreview, p.Canvas);
+        theme.StyleRichTextBox(_rtfAiOutput, p.Canvas);
+        if (!_aiHasOutput)
+        {
+            _rtfAiOutput.ForeColor = p.Muted;
+        }
+
         _codeSymbolsPanel.BackColor = p.Sidebar;
         RenderCodeSymbols(_currentSymbols);
 
         theme.StyleComboBox(_cmbAvailableSpaces, p.Card);
         theme.StyleComboBox(_cmbRepoFolders, p.Card);
-        theme.StyleTextEdit(_txtAskPrompt, p.Canvas);
-        theme.StyleMemoEdit(_memoAiOutput, p.Canvas);
+        theme.StyleTextEdit(_txtAskPrompt, p.Card);
 
         foreach (var btn in new[]
                  {
                      _btnAssignSpace, _btnRemoveSpace, _btnAttachFile, _btnOpenFile,
                      _btnRelinkFile, _btnVerifyLinks, _btnAddRelation, _btnAddSpaceRelation,
-                     _btnAttachCodeFolder, _btnOpenVsCode, _btnInsertRef,
-                     _btnSummarize, _btnSuggestTags, _btnDevPlan, _btnAskWorkspace
+                     _btnAttachCodeFolder, _btnOpenVsCode, _btnCreateLinkedTask, _btnInsertRef,
+                     _btnSummarize, _btnSuggestTags, _btnDevPlan, _btnAskWorkspace, _btnApplyTags
                  })
         {
-            theme.StyleFlatButton(btn);
+            btn.ApplyTheme(p);
         }
 
-        theme.StyleFlatButton(_btnCreateLinkedTask, accent: true);
-        theme.StyleFlatButton(_btnApplyTags, accent: true);
+        _lstSpaces.Invalidate();
+        _lstFiles.Invalidate();
+        _lstRelations.Invalidate();
+        _lstSpaceRelations.Invalidate();
         _lstCodeTree.Invalidate();
+        _lstActivityLogs.Invalidate();
     }
 
     public async Task RefreshAsync(WorkspaceItem? selectedItem, Guid? activeSpaceId)
@@ -400,20 +661,21 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
             foreach (var link in selectedItem.FileLinks)
             {
-                var statusKey = link.Status == FileLinkStatus.Detached ? "Status.Detached" : "Status.Active";
-                _lstFiles.Items.Add(new LinkDisplay(link, _context.Localization.GetString(statusKey)));
+                var isDetached = link.Status == FileLinkStatus.Detached;
+                var statusKey = isDetached ? "Status.Detached" : "Status.Active";
+                _lstFiles.Items.Add(new LinkDisplay(link, _context.Localization.GetString(statusKey), isDetached));
             }
 
             foreach (var outRel in selectedItem.OutgoingRelations)
             {
                 var targetName = outRel.TargetItem?.Title ?? outRel.TargetItemId.ToString();
-                _lstRelations.Items.Add(new RelationDisplay(outRel.TargetItemId, $"-> [{outRel.RelationLabel}] {targetName}"));
+                _lstRelations.Items.Add(new RelationDisplay(outRel.TargetItemId, "→", outRel.RelationLabel, targetName));
             }
 
             foreach (var inRel in selectedItem.IncomingRelations)
             {
                 var srcName = inRel.SourceItem?.Title ?? inRel.SourceItemId.ToString();
-                _lstRelations.Items.Add(new RelationDisplay(inRel.SourceItemId, $"<- [{inRel.RelationLabel}] {srcName}"));
+                _lstRelations.Items.Add(new RelationDisplay(inRel.SourceItemId, "←", inRel.RelationLabel, srcName));
             }
         }
 
@@ -426,8 +688,8 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 var isOutgoing = sr.SourceSpaceId == activeSpaceId.Value;
                 var otherId = isOutgoing ? sr.TargetSpaceId : sr.SourceSpaceId;
                 var otherName = spaceMap.GetValueOrDefault(otherId, otherId.ToString());
-                var arrow = isOutgoing ? "->" : "<-";
-                _lstSpaceRelations.Items.Add(new RelationDisplay(otherId, $"{arrow} [{sr.RelationLabel}] {otherName}"));
+                var arrow = isOutgoing ? "→" : "←";
+                _lstSpaceRelations.Items.Add(new RelationDisplay(otherId, arrow, sr.RelationLabel, otherName));
             }
         }
 
@@ -435,7 +697,10 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _lstActivityLogs.Items.Clear();
         foreach (var log in logs)
         {
-            _lstActivityLogs.Items.Add($"{log.CreatedAtUtc.ToLocalTime():HH:mm:ss} [{log.ActionType}] {log.Summary}");
+            _lstActivityLogs.Items.Add(new ActivityLogDisplay(
+                log.CreatedAtUtc.ToLocalTime().ToString("HH:mm:ss"),
+                log.ActionType.ToString(),
+                log.Summary));
         }
 
         var hasItem = selectedItem is not null && !selectedItem.IsDeleted;
@@ -452,40 +717,219 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
     public void ApplyLocalization(ILocalizationService loc)
     {
+        var tr = loc.CurrentLanguage == "tr";
         _tabContext.Text = loc.GetString("Panel.ContextTab").Replace("&", "&&");
         _tabCodebase.Text = loc.GetString("Panel.CodebaseTab");
         _tabAi.Text = loc.GetString("Panel.AiTab");
         _tabLogs.Text = loc.GetString("Panel.ActivityTab");
+        _tabStrip.SetLabels(
+            tr ? "Bağlam" : "Context",
+            tr ? "Kod Tabanı" : "Codebase",
+            tr ? "AI" : "AI",
+            tr ? "Etkinlik" : "Activity");
 
-        _btnAttachCodeFolder.Text = loc.GetString("Code.AttachFolder");
+        _btnAttachCodeFolder.Text = tr ? "Klasör" : "Attach";
         _btnOpenVsCode.Text = loc.GetString("Code.OpenVsCode");
-        _btnCreateLinkedTask.Text = loc.GetString("Code.CreateLinkedTask");
-        _btnInsertRef.Text = loc.GetString("Code.InsertRef");
+        _btnCreateLinkedTask.Text = tr ? "+ Görev" : "+ Task";
+        _btnInsertRef.Text = tr ? "Ref Ekle" : "Insert Ref";
         _lblCodeHint.Text = loc.GetString("Code.NoFolderHint");
 
-        _lblSpacesCap.Text = loc.GetString("Panel.SpacesSection");
+        _lblSpacesCap.Text = loc.GetString("Panel.SpacesSection").ToUpperInvariant();
         _btnAssignSpace.Text = loc.GetString("Panel.AddToSpace");
         _btnRemoveSpace.Text = loc.GetString("Panel.RemoveFromSpace");
 
-        _lblFilesCap.Text = loc.GetString("Panel.FilesSection");
+        _lblFilesCap.Text = loc.GetString("Panel.FilesSection").ToUpperInvariant();
         _btnAttachFile.Text = loc.GetString("Action.LinkFile");
         _btnOpenFile.Text = loc.GetString("Action.OpenFile");
         _btnRelinkFile.Text = loc.GetString("Action.Relink");
         _btnVerifyLinks.Text = loc.GetString("Action.VerifyLinks");
 
-        _lblRelationsCap.Text = loc.GetString("Panel.RelationsSection");
-        _btnAddRelation.Text = loc.GetString("Panel.AddRelation");
+        _lblRelationsCap.Text = loc.GetString("Panel.RelationsSection").ToUpperInvariant();
+        _btnAddRelation.Text = "+ " + loc.GetString("Panel.AddRelation");
 
-        _lblSpaceRelationsCap.Text = loc.GetString("Panel.SpaceRelationsSection");
-        _btnAddSpaceRelation.Text = loc.GetString("Action.LinkRelatedSpace");
+        _lblSpaceRelationsCap.Text = loc.GetString("Panel.SpaceRelationsSection").ToUpperInvariant();
+        _btnAddSpaceRelation.Text = "+ " + loc.GetString("Action.LinkRelatedSpace");
 
         _lblAiHint.Text = loc.GetString("Ai.NoKeyHint");
-        _btnSummarize.Text = loc.GetString("Ai.Summarize");
-        _btnSuggestTags.Text = loc.GetString("Ai.SuggestTags");
-        _btnDevPlan.Text = loc.GetString("Ai.DevPlan");
+        _btnSummarize.Text = tr ? "Özetle" : "Summarize";
+        _btnSuggestTags.Text = tr ? "Etiket Öner" : "Suggest Tags";
+        _btnDevPlan.Text = tr ? "Geliştirme Planı" : "Dev Plan";
         _txtAskPrompt.Properties.NullValuePrompt = loc.GetString("Ai.PromptPlaceholder");
-        _btnAskWorkspace.Text = loc.GetString("Ai.Ask");
+        _btnAskWorkspace.Text = tr ? "Sor" : "Ask";
+        _lblSuggestedTagsCap.Text = tr ? "ÖNERİLEN ETİKETLER" : "SUGGESTED TAGS";
         _btnApplyTags.Text = loc.GetString("Ai.ApplySelected");
+
+        if (!_aiHasOutput)
+        {
+            _rtfAiOutput.Text = tr
+                ? "Bu notu özetlemek, etiket önerisi almak veya bağlı kod tabanı için geliştirme planı üretmek için yukarıdaki düğmeleri kullanabilir ya da aşağıya kendi sorunu yazabilirsin."
+                : "Use Summarize, Suggest Tags, or Dev Plan above — or ask a question about your notes and linked codebase. AI responses never overwrite your notes without your approval.";
+            _rtfAiOutput.ForeColor = _context.Theme.Current.Muted;
+        }
+    }
+
+    private void OnDrawSpaceItem(object? sender, ListBoxDrawItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= _lstSpaces.Items.Count || _lstSpaces.Items[e.Index] is not SpaceChoice choice)
+        {
+            return;
+        }
+
+        var p = _context.Theme.Current;
+        var selected = (e.State & DrawItemState.Selected) != 0;
+        e.Cache.FillRectangle(selected ? p.CardHover : p.Canvas, e.Bounds);
+
+        using (var dotBrush = new SolidBrush(p.Accent))
+        {
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.FillEllipse(dotBrush, e.Bounds.X + 6, e.Bounds.Y + (e.Bounds.Height - 7) / 2, 7, 7);
+        }
+
+        using var font = new Font("Segoe UI", 8.75f);
+        TextRenderer.DrawText(
+            e.Graphics,
+            choice.Name,
+            font,
+            new Rectangle(e.Bounds.X + 20, e.Bounds.Y, Math.Max(20, e.Bounds.Width - 24), e.Bounds.Height),
+            selected ? p.Accent : p.Text,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        e.Handled = true;
+    }
+
+    private void OnDrawFileItem(object? sender, ListBoxDrawItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= _lstFiles.Items.Count || _lstFiles.Items[e.Index] is not LinkDisplay display)
+        {
+            return;
+        }
+
+        var p = _context.Theme.Current;
+        var selected = (e.State & DrawItemState.Selected) != 0;
+        e.Cache.FillRectangle(selected ? p.CardHover : p.Canvas, e.Bounds);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+        var glyph = display.Link.IsDirectory ? MicaGlyph.CodeRepo : MicaGlyph.FileCode;
+        var iconColor = display.IsDetached ? p.Warning : p.Muted;
+        using (var icon = MicaIcons.Render(glyph, iconColor, 14, p.Accent))
+        {
+            e.Graphics.DrawImage(icon, e.Bounds.X + 4, e.Bounds.Y + (e.Bounds.Height - 14) / 2, 14, 14);
+        }
+
+        var badgeColor = display.IsDetached ? p.Warning : p.Success;
+        using var badgeFont = new Font("Segoe UI Semibold", 7.25f);
+        var badgeSize = TextRenderer.MeasureText(display.StatusLabel, badgeFont, Size.Empty, TextFormatFlags.NoPadding);
+        var badgeW = Math.Min(80, badgeSize.Width + 12);
+        var badgeH = 18;
+        var badgeRect = new Rectangle(e.Bounds.Right - badgeW - 4, e.Bounds.Y + (e.Bounds.Height - badgeH) / 2, badgeW, badgeH);
+        using (var path = RoundedDrawHelper.CreatePath(badgeRect, 5f))
+        {
+            using var fill = new SolidBrush(Color.FromArgb(p.IsDark ? 42 : 28, badgeColor));
+            e.Graphics.FillPath(fill, path);
+            using var pen = new Pen(Color.FromArgb(140, badgeColor), 1f);
+            e.Graphics.DrawPath(pen, path);
+        }
+
+        TextRenderer.DrawText(
+            e.Graphics,
+            display.StatusLabel,
+            badgeFont,
+            badgeRect,
+            badgeColor,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+        using var nameFont = new Font("Segoe UI", 8.5f);
+        var nameRect = new Rectangle(e.Bounds.X + 24, e.Bounds.Y, Math.Max(20, badgeRect.X - e.Bounds.X - 30), e.Bounds.Height);
+        TextRenderer.DrawText(
+            e.Graphics,
+            display.Link.DisplayName,
+            nameFont,
+            nameRect,
+            selected ? p.Accent : p.Text,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        e.Handled = true;
+    }
+
+    private void OnDrawRelationItem(object? sender, ListBoxDrawItemEventArgs e)
+    {
+        if (sender is not ListBoxControl lb || e.Index < 0 || e.Index >= lb.Items.Count || lb.Items[e.Index] is not RelationDisplay rel)
+        {
+            return;
+        }
+
+        var p = _context.Theme.Current;
+        var selected = (e.State & DrawItemState.Selected) != 0;
+        e.Cache.FillRectangle(selected ? p.CardHover : p.Canvas, e.Bounds);
+
+        using var arrowFont = new Font("Segoe UI Semibold", 8.5f);
+        TextRenderer.DrawText(e.Graphics, rel.Arrow, arrowFont, new Rectangle(e.Bounds.X + 4, e.Bounds.Y, 16, e.Bounds.Height), p.Accent, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+        using var textFont = new Font("Segoe UI", 8.5f);
+        var labelText = $"{rel.TargetName}  ·  {rel.Label}";
+        TextRenderer.DrawText(
+            e.Graphics,
+            labelText,
+            textFont,
+            new Rectangle(e.Bounds.X + 22, e.Bounds.Y, Math.Max(20, e.Bounds.Width - 26), e.Bounds.Height),
+            selected ? p.Accent : p.Text,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        e.Handled = true;
+    }
+
+    private void OnDrawActivityLogItem(object? sender, ListBoxDrawItemEventArgs e)
+    {
+        if (e.Index < 0 || e.Index >= _lstActivityLogs.Items.Count || _lstActivityLogs.Items[e.Index] is not ActivityLogDisplay entry)
+        {
+            return;
+        }
+
+        var p = _context.Theme.Current;
+        var selected = (e.State & DrawItemState.Selected) != 0;
+        e.Cache.FillRectangle(selected ? p.CardHover : p.Sidebar, e.Bounds);
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+
+        var badgeColor = entry.ActionType switch
+        {
+            "Created" or "Restored" => p.Success,
+            "FileDetached" => p.Warning,
+            "SoftDeleted" or "Deleted" => p.Danger,
+            _ => p.Accent
+        };
+
+        using var timeFont = new Font("Consolas", 8f);
+        var timeRect = new Rectangle(e.Bounds.X + 10, e.Bounds.Y + 6, 66, 16);
+        TextRenderer.DrawText(e.Graphics, entry.TimeText, timeFont, timeRect, p.Muted, TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+        using var badgeFont = new Font("Segoe UI Semibold", 7.25f);
+        var badgeSize = TextRenderer.MeasureText(entry.ActionType, badgeFont, Size.Empty, TextFormatFlags.NoPadding);
+        var badgeW = Math.Min(110, badgeSize.Width + 12);
+        var badgeRect = new Rectangle(timeRect.Right + 6, e.Bounds.Y + 5, badgeW, 18);
+        using (var path = RoundedDrawHelper.CreatePath(badgeRect, 5f))
+        {
+            using var fill = new SolidBrush(Color.FromArgb(p.IsDark ? 42 : 28, badgeColor));
+            e.Graphics.FillPath(fill, path);
+        }
+
+        TextRenderer.DrawText(
+            e.Graphics,
+            entry.ActionType,
+            badgeFont,
+            badgeRect,
+            badgeColor,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+        using var sumFont = new Font("Segoe UI", 8.25f);
+        var sumRect = new Rectangle(e.Bounds.X + 10, e.Bounds.Y + 25, Math.Max(40, e.Bounds.Width - 20), 18);
+        TextRenderer.DrawText(
+            e.Graphics,
+            entry.Summary,
+            sumFont,
+            sumRect,
+            p.Text,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        using var sep = new Pen(Color.FromArgb(70, p.Border), 1f);
+        e.Graphics.DrawLine(sep, e.Bounds.X + 10, e.Bounds.Bottom - 1, e.Bounds.Right - 10, e.Bounds.Bottom - 1);
+        e.Handled = true;
     }
 
     private async Task AssignSpaceAsync()
@@ -901,20 +1345,22 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
             var p = _context.Theme.Current;
             _codeSymbolsPanel.Visible = true;
+            using var chipFont = new Font("Segoe UI Semibold", 7.75f);
             foreach (var sym in symbols.Take(10))
             {
                 var lineNo = sym.LineNumber;
-                var chip = new Label
+                var label = $"{sym.Kind} {sym.Name} :{lineNo}";
+                var measured = TextRenderer.MeasureText(label, chipFont, Size.Empty, TextFormatFlags.NoPadding);
+                var chip = new MicaButton
                 {
-                    AutoSize = true,
-                    Text = $"{sym.Kind} {sym.Name} :{lineNo}",
+                    Text = label,
+                    Kind = MicaButtonKind.Secondary,
+                    CornerRadius = 5,
                     Font = new Font("Segoe UI Semibold", 7.75f),
-                    ForeColor = p.Accent,
-                    BackColor = p.Card,
-                    Padding = new Padding(6, 2, 6, 2),
-                    Margin = new Padding(0, 0, 5, 4),
-                    Cursor = Cursors.Hand
+                    Size = new Size(Math.Min(220, measured.Width + 16), 22),
+                    Margin = new Padding(0, 0, 5, 4)
                 };
+                chip.ApplyTheme(p);
                 chip.Click += (_, _) => JumpToCodeLine(lineNo);
                 _codeSymbolsPanel.Controls.Add(chip);
             }
@@ -1008,7 +1454,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 _context.Preferences.AiModel,
                 _context.Preferences.AiCustomEndpoint);
 
-            _memoAiOutput.Text = response.Content;
+            SetAiOutputText(response.Content);
             PopulateSuggestedTags(response);
         });
     }
@@ -1034,7 +1480,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 _context.Preferences.AiModel,
                 _context.Preferences.AiCustomEndpoint);
 
-            _memoAiOutput.Text = response.Content;
+            SetAiOutputText(response.Content);
             PopulateSuggestedTags(response);
         });
     }
@@ -1055,9 +1501,16 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 _context.Preferences.AiModel,
                 _context.Preferences.AiCustomEndpoint);
 
-            _memoAiOutput.Text = response.Content;
+            SetAiOutputText(response.Content);
             PopulateSuggestedTags(response);
         });
+    }
+
+    private void SetAiOutputText(string content)
+    {
+        _aiHasOutput = true;
+        _rtfAiOutput.ForeColor = _context.Theme.Current.Text;
+        _rtfAiOutput.Text = content;
     }
 
     private async Task ExecuteAiBusyAsync(Func<Task> action)
@@ -1096,7 +1549,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
         if (response.SuggestedRelations.Count > 0)
         {
-            _memoAiOutput.Text += $"{Environment.NewLine}{Environment.NewLine}Suggested relations: {string.Join(", ", response.SuggestedRelations)}";
+            _rtfAiOutput.Text += $"{Environment.NewLine}{Environment.NewLine}Suggested relations: {string.Join(", ", response.SuggestedRelations)}";
         }
 
         _btnApplyTags.Enabled = _chkSuggestedTags.Items.Count > 0 && _selectedItem is not null;
@@ -1132,16 +1585,18 @@ public sealed class ContextAndAiPanel : XtraUserControl
         }
     }
 
-    private static Panel WrapCard(LabelControl header, Control list, Control footerRow)
+    private static MicaCardPanel WrapCard(LabelControl header, Control list, Control footerRow)
     {
-        var card = new Panel
+        var card = new MicaCardPanel
         {
             Dock = DockStyle.Top,
             AutoSize = true,
+            CornerRadius = 8,
             Padding = new Padding(10),
             Margin = new Padding(0, 0, 0, 10)
         };
         var inner = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 3 };
+        inner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         inner.Controls.Add(header, 0, 0);
         inner.Controls.Add(list, 0, 1);
         inner.Controls.Add(footerRow, 0, 2);
@@ -1149,17 +1604,29 @@ public sealed class ContextAndAiPanel : XtraUserControl
         return card;
     }
 
+    private static TableLayoutPanel CreateEqualRow(params Control[] controls)
+    {
+        var row = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            ColumnCount = controls.Length,
+            RowCount = 1
+        };
+        var pct = 100f / Math.Max(1, controls.Length);
+        for (var i = 0; i < controls.Length; i++)
+        {
+            row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, pct));
+            row.Controls.Add(controls[i], i, 0);
+        }
+
+        return row;
+    }
+
     private static LabelControl CreateSectionHeader()
     {
         var lbl = new LabelControl { Margin = new Padding(0, 0, 0, 6) };
-        lbl.Appearance.Font = new Font("Segoe UI Semibold", 8.75f);
+        lbl.Appearance.Font = new Font("Segoe UI Semibold", 7.75f);
         return lbl;
-    }
-
-    private static FlowLayoutPanel WrapRow(params Control[] controls)
-    {
-        var panel = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 6, 0, 0) };
-        panel.Controls.AddRange(controls);
-        return panel;
     }
 }

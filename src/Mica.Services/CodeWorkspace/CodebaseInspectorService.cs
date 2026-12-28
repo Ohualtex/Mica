@@ -45,7 +45,8 @@ public sealed partial class CodebaseInspectorService
     private static readonly HashSet<string> IgnoredDirectories = new(StringComparer.OrdinalIgnoreCase)
     {
         ".git", ".vs", ".idea", "bin", "obj", "node_modules", "dist", "build",
-        "packages", "__pycache__", ".venv", "venv", "TestResults", ".next"
+        "packages", "__pycache__", ".venv", "venv", "TestResults", ".next",
+        "screenshot", "screenshots"
     };
 
     private static readonly HashSet<string> BinaryExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -91,6 +92,9 @@ public sealed partial class CodebaseInspectorService
 
         return results;
     }
+
+    public bool IsBinaryExtension(string? extension) =>
+        !string.IsNullOrEmpty(extension) && BinaryExtensions.Contains(extension);
 
     public IReadOnlyList<CodeTreeEntry> ScanDirectoryTree(string rootPath, int maxEntries = 350)
     {

@@ -16,17 +16,23 @@ public sealed class CodebaseInspectorTests
             Directory.CreateDirectory(Path.Combine(tempRoot, "bin"));
             Directory.CreateDirectory(Path.Combine(tempRoot, "node_modules"));
             Directory.CreateDirectory(Path.Combine(tempRoot, ".git"));
+            Directory.CreateDirectory(Path.Combine(tempRoot, "screenshot"));
 
             File.WriteAllText(Path.Combine(tempRoot, "src", "Program.cs"), "Console.WriteLine(\"Mica\");");
             File.WriteAllText(Path.Combine(tempRoot, "bin", "Ignored.dll"), "ignored");
             File.WriteAllText(Path.Combine(tempRoot, "node_modules", "Ignored.js"), "ignored");
+            File.WriteAllText(Path.Combine(tempRoot, "screenshot", "06_graph.png"), "png");
 
             var inspector = new CodebaseInspectorService();
             var entries = inspector.ScanDirectoryTree(tempRoot);
 
             Assert.Contains(entries, e => e.IsDirectory && e.Name == "src");
             Assert.Contains(entries, e => !e.IsDirectory && e.Name == "Program.cs");
-            Assert.DoesNotContain(entries, e => e.Name is "bin" or "node_modules" or ".git" or "Ignored.dll");
+            Assert.DoesNotContain(entries, e => e.Name is "bin" or "node_modules" or ".git" or "screenshot" or "Ignored.dll" or "06_graph.png");
+            Assert.True(inspector.IsBinaryExtension(".png"));
+            Assert.True(inspector.IsBinaryExtension(".pdf"));
+            Assert.False(inspector.IsBinaryExtension(".cs"));
+            Assert.False(inspector.IsBinaryExtension(".md"));
         }
         finally
         {
