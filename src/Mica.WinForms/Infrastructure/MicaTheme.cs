@@ -218,18 +218,23 @@ public sealed class MicaThemeManager : IDisposable
         toggle.Properties.Appearance.Options.UseForeColor = true;
     }
 
-    public void StyleTextEdit(TextEdit edit, Color? backColor = null)
+    public void StyleTextEdit(TextEdit edit, Color? backColor = null, bool framed = true)
     {
         var p = Current;
-        edit.Properties.BorderStyle = BorderStyles.NoBorder;
+        edit.Properties.BorderStyle = framed ? BorderStyles.Simple : BorderStyles.NoBorder;
         edit.Properties.Appearance.BackColor = backColor ?? p.Card;
         edit.Properties.Appearance.ForeColor = p.Text;
+        edit.Properties.Appearance.BorderColor = p.Border;
         edit.Properties.Appearance.Options.UseBackColor = true;
         edit.Properties.Appearance.Options.UseForeColor = true;
+        edit.Properties.Appearance.Options.UseBorderColor = framed;
         edit.Properties.AppearanceFocused.BackColor = backColor ?? p.Card;
         edit.Properties.AppearanceFocused.ForeColor = p.Text;
+        edit.Properties.AppearanceFocused.BorderColor = p.Accent;
         edit.Properties.AppearanceFocused.Options.UseBackColor = true;
         edit.Properties.AppearanceFocused.Options.UseForeColor = true;
+        edit.Properties.AppearanceFocused.Options.UseBorderColor = framed;
+        edit.Properties.NullValuePromptShowForEmptyValue = true;
     }
 
     public void StyleMemoEdit(MemoEdit memo, Color? backColor = null)

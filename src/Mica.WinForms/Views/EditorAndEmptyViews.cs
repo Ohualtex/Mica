@@ -182,6 +182,11 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     private readonly SimpleButton _btnModeEdit;
     private readonly SimpleButton _btnModeSplit;
     private readonly SimpleButton _btnModePreview;
+    private readonly SimpleButton _btnFmtBold;
+    private readonly SimpleButton _btnFmtCode;
+    private readonly SimpleButton _btnFmtTask;
+    private readonly SimpleButton _btnFmtWiki;
+    private readonly LabelControl _lblWordStats;
     private readonly LabelControl _lblSaveStatus;
 
     private readonly Panel _detachedBanner;
@@ -201,6 +206,8 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     private readonly FlowLayoutPanel _tagChipsPanel;
     private readonly FlowLayoutPanel _wikiLinksPanel;
     private readonly LabelControl _lblWikiLinksCap;
+    private readonly LabelControl _lblBacklinksCap;
+    private IReadOnlyList<(Guid Id, string Title)> _backlinks = [];
     private readonly Panel _metaDivider;
     private readonly SimpleButton _btnSave;
     private readonly SimpleButton _btnExportMd;
@@ -324,28 +331,47 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _writingHost = new Panel { Dock = DockStyle.Fill };
 
         // Sub-bar: Focus + Edit/Split/Preview + Auto-save indicator
-        _editorSubBar = new Panel { Dock = DockStyle.Top, Height = 36, Padding = new Padding(22, 4, 22, 4) };
+        _editorSubBar = new Panel { Dock = DockStyle.Top, Height = 36, Padding = new Padding(10, 4, 10, 4) };
         _editorSubDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
 
         var subLeft = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
-        _btnFocusMode = new SimpleButton { Size = new Size(76, 26), Margin = new Padding(0, 1, 10, 0) };
-        _btnModeEdit = new SimpleButton { Size = new Size(64, 26), Margin = new Padding(0, 1, 2, 0) };
-        _btnModeSplit = new SimpleButton { Size = new Size(66, 26), Margin = new Padding(0, 1, 2, 0) };
-        _btnModePreview = new SimpleButton { Size = new Size(78, 26), Margin = new Padding(0, 1, 0, 0) };
+        _btnFocusMode = new SimpleButton { Size = new Size(56, 26), Margin = new Padding(0, 1, 4, 0) };
+        _btnModeEdit = new SimpleButton { Size = new Size(46, 26), Margin = new Padding(0, 1, 2, 0) };
+        _btnModeSplit = new SimpleButton { Size = new Size(48, 26), Margin = new Padding(0, 1, 2, 0) };
+        _btnModePreview = new SimpleButton { Size = new Size(60, 26), Margin = new Padding(0, 1, 6, 0) };
+
+        _btnFmtBold = new SimpleButton { Size = new Size(26, 26), Text = "B", Margin = new Padding(0, 1, 2, 0) };
+        _btnFmtBold.Appearance.Font = new Font("Segoe UI", 9f, FontStyle.Bold);
+        _btnFmtCode = new SimpleButton { Size = new Size(32, 26), Text = "</>", Margin = new Padding(0, 1, 2, 0) };
+        _btnFmtTask = new SimpleButton { Size = new Size(32, 26), Text = "[ ]", Margin = new Padding(0, 1, 2, 0) };
+        _btnFmtWiki = new SimpleButton { Size = new Size(34, 26), Text = "[[]]", Margin = new Padding(0, 1, 0, 0) };
 
         _btnFocusMode.Click += (_, _) => ToggleFocusMode();
         _btnModeEdit.Click += (_, _) => SetDisplayMode(MarkdownDisplayMode.Edit);
         _btnModeSplit.Click += (_, _) => SetDisplayMode(MarkdownDisplayMode.Split);
         _btnModePreview.Click += (_, _) => SetDisplayMode(MarkdownDisplayMode.Preview);
+        _btnFmtBold.Click += (_, _) => InsertMarkdownSnippet("**bold text**");
+        _btnFmtCode.Click += (_, _) => InsertMarkdownSnippet("`code`");
+        _btnFmtTask.Click += (_, _) => InsertMarkdownSnippet("\n- [ ] Task item");
+        _btnFmtWiki.Click += (_, _) => InsertMarkdownSnippet("[[Target Note]]");
 
-        subLeft.Controls.AddRange(new Control[] { _btnFocusMode, _btnModeEdit, _btnModeSplit, _btnModePreview });
+        subLeft.Controls.AddRange(new Control[]
+        {
+            _btnFocusMode, _btnModeEdit, _btnModeSplit, _btnModePreview,
+            _btnFmtBold, _btnFmtCode, _btnFmtTask, _btnFmtWiki
+        });
 
-        _lblSaveStatus = new LabelControl { Dock = DockStyle.Right, Padding = new Padding(0, 6, 4, 0) };
+        var subRight = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, Padding = new Padding(0, 5, 0, 0) };
+        _lblWordStats = new LabelControl { Margin = new Padding(0, 0, 14, 0) };
+        _lblWordStats.Appearance.Font = new Font("Segoe UI", 8.5f);
+        _lblSaveStatus = new LabelControl { Margin = new Padding(0) };
         _lblSaveStatus.Appearance.Font = new Font("Segoe UI", 8.5f);
+        subRight.Controls.AddRange([_lblWordStats, _lblSaveStatus]);
         _editorSubBar.Controls.Add(subLeft);
-        _editorSubBar.Controls.Add(_lblSaveStatus);
+        _editorSubBar.Controls.Add(subRight);
+        _editorSubBar.SizeChanged += (_, _) => _lblWordStats.Visible = _editorSubBar.Width >= 560;
 
-        var bodyContainer = new Panel { Dock = DockStyle.Fill, Padding = new Padding(30, 18, 30, 14) };
+        var bodyContainer = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 12) };
 
         var rootLayout = new TableLayoutPanel
         {
@@ -422,7 +448,8 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         var tagBar = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 0, 6) };
         _lblTagsCap = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Horizontal, Margin = new Padding(0, 6, 6, 3) };
         _tagChipsPanel = new FlowLayoutPanel { AutoSize = true, WrapContents = true, Margin = new Padding(0, 0, 8, 0) };
-        _txtNewTag = new TextEdit { Width = 120, Margin = new Padding(0, 2, 4, 2) };
+        _txtNewTag = new TextEdit { Width = 128, Margin = new Padding(0, 2, 6, 2) };
+        _txtNewTag.Properties.NullValuePrompt = "tag...";
         _btnAddTag = new SimpleButton { Size = new Size(88, 26), Margin = new Padding(0, 1, 0, 1) };
         _btnAddTag.Click += (_, _) =>
         {
@@ -444,6 +471,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             Visible = false
         };
         _lblWikiLinksCap = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Horizontal, Margin = new Padding(0, 5, 6, 2), Text = "Wiki-Links:" };
+        _lblBacklinksCap = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Horizontal, Margin = new Padding(10, 5, 6, 2), Text = "Backlinks:" };
 
         _metaDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 4, 0, 6) };
 
@@ -473,6 +501,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             MarkDirty();
             RefreshMarkdownPreview();
             RefreshWikiLinkChips();
+            UpdateWordStats();
         };
 
         _rtfPreview = new RichTextBox
@@ -495,11 +524,11 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             FlowDirection = FlowDirection.RightToLeft,
             Padding = new Padding(0, 8, 0, 0)
         };
-        _btnSave = new SimpleButton { Size = new Size(102, 30), Margin = new Padding(8, 0, 0, 0) };
-        _btnExportMd = new SimpleButton { Size = new Size(122, 30), Margin = new Padding(8, 0, 0, 0) };
-        _btnExportPdf = new SimpleButton { Size = new Size(116, 30), Margin = new Padding(8, 0, 0, 0) };
-        _btnDelete = new SimpleButton { Size = new Size(114, 30), Margin = new Padding(8, 0, 0, 0) };
-        _btnRestore = new SimpleButton { Size = new Size(104, 30), Margin = new Padding(8, 0, 0, 0), Visible = false };
+        _btnSave = new SimpleButton { Size = new Size(94, 30), Margin = new Padding(6, 0, 0, 0) };
+        _btnExportMd = new SimpleButton { Size = new Size(112, 30), Margin = new Padding(6, 0, 0, 0) };
+        _btnExportPdf = new SimpleButton { Size = new Size(108, 30), Margin = new Padding(6, 0, 0, 0) };
+        _btnDelete = new SimpleButton { Size = new Size(98, 30), Margin = new Padding(6, 0, 0, 0) };
+        _btnRestore = new SimpleButton { Size = new Size(94, 30), Margin = new Padding(6, 0, 0, 0), Visible = false };
 
         _btnSave.Click += (_, _) => CommitPendingChanges(isSilent: false);
         _btnExportMd.Click += (_, _) =>
@@ -632,15 +661,15 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         theme.StyleFlatButton(_btnBannerRelink, accent: true);
 
         theme.StyleListBox(_itemList, p.Sidebar);
-        theme.StyleTextEdit(_txtTitle, p.Canvas);
-        theme.StyleTextEdit(_txtNewTag, p.Card);
+        theme.StyleTextEdit(_txtTitle, p.Canvas, framed: false);
+        theme.StyleTextEdit(_txtNewTag, p.Card, framed: true);
         theme.StyleMemoEdit(_memoContent, p.Canvas);
         theme.StyleComboBox(_cmbStatus, p.Card);
         theme.StyleComboBox(_cmbPriority, p.Card);
         theme.StyleDateEdit(_dtDueDate, p.Card);
         theme.StyleToggleSwitch(_tglTask);
 
-        foreach (var lbl in new[] { _lblStatusCap, _lblPriorityCap, _lblDueCap, _lblTagsCap, _lblWikiLinksCap })
+        foreach (var lbl in new[] { _lblStatusCap, _lblPriorityCap, _lblDueCap, _lblTagsCap, _lblWikiLinksCap, _lblBacklinksCap, _lblWordStats })
         {
             lbl.Appearance.ForeColor = p.Muted;
             lbl.Appearance.Options.UseForeColor = true;
@@ -648,6 +677,11 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
         _lblSaveStatus.Appearance.ForeColor = _isDirty ? p.Warning : p.Success;
         _lblSaveStatus.Appearance.Options.UseForeColor = true;
+
+        theme.StyleFlatButton(_btnFmtBold, subtle: true);
+        theme.StyleFlatButton(_btnFmtCode, subtle: true);
+        theme.StyleFlatButton(_btnFmtTask, subtle: true);
+        theme.StyleFlatButton(_btnFmtWiki, subtle: true);
 
         theme.StyleFlatButton(_btnAddTag);
         theme.StyleFlatButton(_btnSave, accent: true);
@@ -682,6 +716,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
         _rows = rows.ToList();
         _currentItem = selectedItem;
+        _backlinks = [];
 
         UpdateStripVisibility();
 
@@ -748,7 +783,14 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         RenderTagChips(selectedItem);
         RefreshWikiLinkChips();
         UpdateTaskControlsEnabled();
+        UpdateWordStats();
         RefreshMarkdownPreview();
+    }
+
+    public void SetBacklinks(IReadOnlyList<(Guid Id, string Title)> backlinks)
+    {
+        _backlinks = backlinks;
+        RefreshWikiLinkChips();
     }
 
     public void ApplyLocalization(ILocalizationService localization)
@@ -764,6 +806,8 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _lblDueCap.Text = localization.GetString("Editor.DueDate") + ":";
         _lblTagsCap.Text = localization.GetString("Editor.Tags") + ":";
         _lblWikiLinksCap.Text = localization.GetString("Editor.WikiLinks") + ":";
+        _lblBacklinksCap.Text = localization.GetString("Editor.Backlinks") + ":";
+        UpdateWordStats();
         _btnAddTag.Text = localization.GetString("Editor.AddTag");
         _btnSave.Text = $"{localization.GetString("Action.Save")} (Ctrl+S)";
         _btnExportMd.Text = localization.GetString("Action.ExportMarkdown");
@@ -1030,6 +1074,32 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         }
     }
 
+    private void InsertMarkdownSnippet(string snippet)
+    {
+        if (_currentItem is null || _isTrashView)
+        {
+            return;
+        }
+
+        AppendTextToEditor(snippet);
+        _memoContent.Focus();
+    }
+
+    private void UpdateWordStats()
+    {
+        var text = _memoContent.Text ?? string.Empty;
+        var words = string.IsNullOrWhiteSpace(text)
+            ? 0
+            : text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Length;
+        var lines = string.IsNullOrEmpty(text)
+            ? 0
+            : text.Replace("\r\n", "\n").Split('\n').Length;
+        var isTr = _loc?.CurrentLanguage == "tr";
+        _lblWordStats.Text = isTr
+            ? $"{words} kelime  ·  {lines} satır"
+            : $"{words} words  ·  {lines} lines";
+    }
+
     private void RefreshWikiLinkChips()
     {
         _wikiLinksPanel.Controls.Clear();
@@ -1040,35 +1110,62 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         }
 
         var links = _wikiParser.ExtractWikiLinks(_memoContent.Text);
-        if (links.Count == 0)
+        if (links.Count == 0 && _backlinks.Count == 0)
         {
             _wikiLinksPanel.Visible = false;
             return;
         }
 
         _wikiLinksPanel.Visible = true;
-        _wikiLinksPanel.Controls.Add(_lblWikiLinksCap);
         var currentId = _currentItem.Id;
 
-        foreach (var link in links)
+        if (links.Count > 0)
         {
-            var target = link.TargetTitle;
-            var rawLabel = string.IsNullOrWhiteSpace(link.Alias) ? $"[[{target}]]" : $"[[{link.Alias}]]";
-            var chip = new SimpleButton
+            _wikiLinksPanel.Controls.Add(_lblWikiLinksCap);
+            foreach (var link in links)
             {
-                AutoSize = true,
-                Height = 24,
-                Text = rawLabel.Replace("&", "&&"),
-                Margin = new Padding(0, 2, 5, 2)
-            };
-            if (_theme is not null)
-            {
-                _theme.StyleFlatButton(chip);
-                chip.Appearance.ForeColor = _theme.Current.Accent;
-            }
+                var target = link.TargetTitle;
+                var rawLabel = string.IsNullOrWhiteSpace(link.Alias) ? $"[[{target}]]" : $"[[{link.Alias}]]";
+                var chip = new SimpleButton
+                {
+                    AutoSize = true,
+                    Height = 24,
+                    Text = rawLabel.Replace("&", "&&"),
+                    Margin = new Padding(0, 2, 5, 2)
+                };
+                if (_theme is not null)
+                {
+                    _theme.StyleFlatButton(chip);
+                    chip.Appearance.ForeColor = _theme.Current.Accent;
+                }
 
-            chip.Click += (_, _) => WikiLinkActivated?.Invoke(this, (currentId, target));
-            _wikiLinksPanel.Controls.Add(chip);
+                chip.Click += (_, _) => WikiLinkActivated?.Invoke(this, (currentId, target));
+                _wikiLinksPanel.Controls.Add(chip);
+            }
+        }
+
+        if (_backlinks.Count > 0)
+        {
+            _wikiLinksPanel.Controls.Add(_lblBacklinksCap);
+            foreach (var (backId, backTitle) in _backlinks)
+            {
+                var targetId = backId;
+                var chip = new SimpleButton
+                {
+                    AutoSize = true,
+                    Height = 24,
+                    Text = $"<- {backTitle}".Replace("&", "&&"),
+                    Margin = new Padding(0, 2, 5, 2)
+                };
+                if (_theme is not null)
+                {
+                    _theme.StyleFlatButton(chip);
+                    chip.Appearance.ForeColor = _theme.Current.Success;
+                }
+
+                chip.Click += (_, _) => ItemActivated?.Invoke(this, targetId);
+                _wikiLinksPanel.Controls.Add(chip);
+            }
         }
     }
 

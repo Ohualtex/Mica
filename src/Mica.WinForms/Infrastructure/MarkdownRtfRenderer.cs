@@ -32,20 +32,26 @@ public static class MarkdownRtfRenderer
 
         var lines = markdown.Replace("\r\n", "\n").Split('\n');
         var inCodeBlock = false;
+        var codeBuffer = new List<string>();
+        var codeLang = string.Empty;
 
         foreach (var rawLine in lines)
         {
             var trimmed = rawLine.TrimEnd();
             if (trimmed.StartsWith("```", StringComparison.Ordinal))
             {
-                inCodeBlock = !inCodeBlock;
-                if (inCodeBlock)
+                if (!inCodeBlock)
                 {
-                    sb.Append(@"\pard\li180\f1\fs19\cf3 ");
+                    inCodeBlock = true;
+                    codeLang = trimmed.Length > 3 ? trimmed[3..].Trim() : string.Empty;
+                    codeBuffer.Clear();
                 }
                 else
                 {
-                    sb.Append(@"\pard\f0\fs21\cf1\par ");
+                    FlushCodeBlockRtf(sb, codeLang, codeBuffer);
+                    inCodeBlock = false;
+                    codeBuffer.Clear();
+                    codeLang = string.Empty;
                 }
 
                 continue;
@@ -53,9 +59,7 @@ public static class MarkdownRtfRenderer
 
             if (inCodeBlock)
             {
-                sb.Append(@"\f1\fs19\cf3 ");
-                AppendEscapedText(sb, rawLine);
-                sb.Append(@"\par ");
+                codeBuffer.Add(rawLine);
                 continue;
             }
 
@@ -115,8 +119,32 @@ public static class MarkdownRtfRenderer
             }
         }
 
+        if (inCodeBlock && codeBuffer.Count > 0)
+        {
+            FlushCodeBlockRtf(sb, codeLang, codeBuffer);
+        }
+
         sb.Append('}');
         return sb.ToString();
+    }
+
+    private static void FlushCodeBlockRtf(StringBuilder sb, string lang, IReadOnlyList<string> lines)
+    {
+        if (!string.IsNullOrWhiteSpace(lang))
+        {
+            sb.Append(@"\pard\sb60\sa20\li180\f1\fs17\cf2 ");
+            AppendEscapedText(sb, $"[{lang}]");
+            sb.Append(@"\par ");
+        }
+
+        foreach (var codeLine in lines)
+        {
+            sb.Append(@"\pard\li180\sa20\f1\fs19\highlight6 ");
+            AppendSyntaxLine(sb, codeLine);
+            sb.Append(@"\highlight0\par ");
+        }
+
+        sb.Append(@"\pard\fs10\par\f0\fs21\cf1 ");
     }
 
     private static void AppendInlineMarkdown(StringBuilder sb, string text)
@@ -246,74 +274,76 @@ public static class MarkdownRtfRenderer
         {
             sb.Append(@"\cf2 ");
             AppendEscapedText(sb, $"{lineIdx + 1,4} | ");
-
-            var line = lines[lineIdx];
-            var i = 0;
-            while (i < line.Length)
-            {
-                if (i + 1 < line.Length && line[i] == '/' && line[i + 1] == '/')
-                {
-                    sb.Append(@"\cf4\i ");
-                    AppendEscapedText(sb, line[i..]);
-                    sb.Append(@"\i0 ");
-                    break;
-                }
-
-                if (line[i] == '"')
-                {
-                    var end = i + 1;
-                    while (end < line.Length)
-                    {
-                        if (line[end] == '"' && line[end - 1] != '\\')
-                        {
-                            end++;
-                            break;
-                        }
-
-                        end++;
-                    }
-
-                    sb.Append(@"\cf5 ");
-                    AppendEscapedText(sb, line[i..end]);
-                    i = end;
-                    continue;
-                }
-
-                if (char.IsLetter(line[i]) || line[i] == '_')
-                {
-                    var end = i + 1;
-                    while (end < line.Length && (char.IsLetterOrDigit(line[end]) || line[end] == '_'))
-                    {
-                        end++;
-                    }
-
-                    var word = line[i..end];
-                    if (CodeKeywords.Contains(word))
-                    {
-                        sb.Append(@"\cf3\b ");
-                        AppendEscapedText(sb, word);
-                        sb.Append(@"\b0 ");
-                    }
-                    else
-                    {
-                        sb.Append(@"\cf1 ");
-                        AppendEscapedText(sb, word);
-                    }
-
-                    i = end;
-                    continue;
-                }
-
-                sb.Append(@"\cf1 ");
-                AppendEscapedChar(sb, line[i]);
-                i++;
-            }
-
+            AppendSyntaxLine(sb, lines[lineIdx]);
             sb.Append(@"\par ");
         }
 
         sb.Append('}');
         return sb.ToString();
+    }
+
+    private static void AppendSyntaxLine(StringBuilder sb, string line)
+    {
+        var i = 0;
+        while (i < line.Length)
+        {
+            if (i + 1 < line.Length && line[i] == '/' && line[i + 1] == '/')
+            {
+                sb.Append(@"\cf4\i ");
+                AppendEscapedText(sb, line[i..]);
+                sb.Append(@"\i0 ");
+                break;
+            }
+
+            if (line[i] == '"')
+            {
+                var end = i + 1;
+                while (end < line.Length)
+                {
+                    if (line[end] == '"' && line[end - 1] != '\\')
+                    {
+                        end++;
+                        break;
+                    }
+
+                    end++;
+                }
+
+                sb.Append(@"\cf5 ");
+                AppendEscapedText(sb, line[i..end]);
+                i = end;
+                continue;
+            }
+
+            if (char.IsLetter(line[i]) || line[i] == '_')
+            {
+                var end = i + 1;
+                while (end < line.Length && (char.IsLetterOrDigit(line[end]) || line[end] == '_'))
+                {
+                    end++;
+                }
+
+                var word = line[i..end];
+                if (CodeKeywords.Contains(word))
+                {
+                    sb.Append(@"\cf3\b ");
+                    AppendEscapedText(sb, word);
+                    sb.Append(@"\b0 ");
+                }
+                else
+                {
+                    sb.Append(@"\cf1 ");
+                    AppendEscapedText(sb, word);
+                }
+
+                i = end;
+                continue;
+            }
+
+            sb.Append(@"\cf1 ");
+            AppendEscapedChar(sb, line[i]);
+            i++;
+        }
     }
 
     private static void AppendRtfColor(StringBuilder sb, Color c)
