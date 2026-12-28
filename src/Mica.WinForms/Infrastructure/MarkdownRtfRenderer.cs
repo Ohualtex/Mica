@@ -9,7 +9,7 @@ namespace Mica.WinForms.Infrastructure;
 /// </summary>
 public static class MarkdownRtfRenderer
 {
-    public static string RenderToRtf(string? markdown, MicaPalette palette)
+    public static string RenderToRtf(string? markdown, MicaPalette palette, string? emptyHint = null)
     {
         var sb = new StringBuilder();
         sb.Append(@"{\rtf1\ansi\deff0");
@@ -26,7 +26,9 @@ public static class MarkdownRtfRenderer
 
         if (string.IsNullOrWhiteSpace(markdown))
         {
-            sb.Append(@"\cf2\i Nothing to preview yet.\i0\par}");
+            sb.Append(@"\cf2\i ");
+            AppendEscapedText(sb, string.IsNullOrWhiteSpace(emptyHint) ? "Nothing to preview yet." : emptyHint);
+            sb.Append(@"\i0\par}");
             return sb.ToString();
         }
 

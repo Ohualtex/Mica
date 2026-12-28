@@ -164,6 +164,16 @@ public sealed class EmptyStateControl : XtraUserControl
 /// </summary>
 public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 {
+    private sealed record StatusChoice(WorkTaskStatus Value, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private sealed record PriorityChoice(WorkTaskPriority Value, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
     private readonly Panel _itemStripHost;
     private readonly MicaSplitter _stripDivider;
     private readonly ListBoxControl _itemList;
@@ -187,8 +197,15 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     private readonly MicaButton _btnFmtCode;
     private readonly MicaButton _btnFmtTask;
     private readonly MicaButton _btnFmtWiki;
-    private readonly LabelControl _lblWordStats;
-    private readonly LabelControl _lblSaveStatus;
+    private readonly MicaIconButton _btnMoreActions;
+    private readonly ContextMenuStrip _moreActionsMenu;
+    private readonly ToolStripMenuItem _mnuMoreSave;
+    private readonly ToolStripMenuItem _mnuMoreExportMd;
+    private readonly ToolStripMenuItem _mnuMoreExportPdf;
+    private readonly ToolStripMenuItem _mnuMoreRestore;
+    private readonly ToolStripMenuItem _mnuMoreDelete;
+    private string _lastWordStats = string.Empty;
+    private string _lastSaveLabel = string.Empty;
 
     private readonly MicaCardPanel _detachedBanner;
     private readonly LabelControl _lblDetachedText;
@@ -209,11 +226,6 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     private readonly LabelControl _lblBacklinksCap;
     private IReadOnlyList<(Guid Id, string Title)> _backlinks = [];
     private readonly Panel _metaDivider;
-    private readonly MicaButton _btnSave;
-    private readonly MicaButton _btnExportMd;
-    private readonly MicaButton _btnExportPdf;
-    private readonly MicaButton _btnDelete;
-    private readonly MicaButton _btnRestore;
 
     private readonly System.Windows.Forms.Timer _autoSaveTimer;
     private readonly CodebaseInspectorService _wikiParser = new();
@@ -274,7 +286,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _itemList = new ListBoxControl
         {
             Dock = DockStyle.Fill,
-            ItemHeight = 98,
+            ItemHeight = 82,
             BorderStyle = BorderStyles.NoBorder,
             ContextMenuStrip = _itemContextMenu
         };
@@ -338,10 +350,10 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _btnModePreview = new MicaButton { Size = new Size(78, 24), Kind = MicaButtonKind.Ghost, CornerRadius = 5, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(0) };
         _modeSegmentHost.Controls.AddRange([_btnFocusMode, _btnModeEdit, _btnModeSplit, _btnModePreview]);
 
-        _btnFmtBold = new MicaButton { Size = new Size(28, 26), Text = "B", Kind = MicaButtonKind.Secondary, CornerRadius = 6, Margin = new Padding(0, 2, 3, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
-        _btnFmtCode = new MicaButton { Size = new Size(34, 26), Text = "</>", Kind = MicaButtonKind.Secondary, CornerRadius = 6, Margin = new Padding(0, 2, 3, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
-        _btnFmtTask = new MicaButton { Size = new Size(32, 26), Text = "[ ]", Kind = MicaButtonKind.Secondary, CornerRadius = 6, Margin = new Padding(0, 2, 3, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
-        _btnFmtWiki = new MicaButton { Size = new Size(34, 26), Text = "[[]]", Kind = MicaButtonKind.Secondary, CornerRadius = 6, Margin = new Padding(0, 2, 0, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
+        _btnFmtBold = new MicaButton { Size = new Size(28, 26), Text = "B", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 2, 2, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+        _btnFmtCode = new MicaButton { Size = new Size(34, 26), Text = "</>", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 2, 2, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
+        _btnFmtTask = new MicaButton { Size = new Size(32, 26), Text = "[ ]", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 2, 2, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
+        _btnFmtWiki = new MicaButton { Size = new Size(34, 26), Text = "[[]]", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 2, 0, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
 
         _btnFocusMode.Click += (_, _) => ToggleFocusMode();
         _btnModeEdit.Click += (_, _) => SetDisplayMode(MarkdownDisplayMode.Edit);
@@ -357,23 +369,39 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             _modeSegmentHost, _btnFmtBold, _btnFmtCode, _btnFmtTask, _btnFmtWiki
         });
 
-        var subRight = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, Padding = new Padding(0, 6, 0, 0) };
-        _lblWordStats = new LabelControl { Margin = new Padding(0, 0, 14, 0) };
-        _lblWordStats.Appearance.Font = new Font("Segoe UI", 8.5f);
-        _lblSaveStatus = new LabelControl { Margin = new Padding(0) };
-        _lblSaveStatus.Appearance.Font = new Font("Segoe UI", 8.5f);
-        subRight.Controls.AddRange([_lblWordStats, _lblSaveStatus]);
-        _editorSubBar.Controls.Add(subLeft);
-        _editorSubBar.Controls.Add(subRight);
-        _editorSubBar.SizeChanged += (_, _) => _lblWordStats.Visible = _editorSubBar.Width >= 590;
+        _moreActionsMenu = new ContextMenuStrip();
+        _mnuMoreSave = new ToolStripMenuItem("Save (Ctrl+S)");
+        _mnuMoreExportMd = new ToolStripMenuItem("Export Markdown");
+        _mnuMoreExportPdf = new ToolStripMenuItem("Export PDF");
+        _mnuMoreRestore = new ToolStripMenuItem("Restore") { Visible = false };
+        _mnuMoreDelete = new ToolStripMenuItem("Move to Trash");
+        _mnuMoreSave.Click += (_, _) => CommitPendingChanges(isSilent: false);
+        _mnuMoreExportMd.Click += (_, _) => { if (_currentItem is not null) ExportMarkdownRequested?.Invoke(this, _currentItem.Id); };
+        _mnuMoreExportPdf.Click += (_, _) => { if (_currentItem is not null) ExportPdfRequested?.Invoke(this, _currentItem.Id); };
+        _mnuMoreRestore.Click += (_, _) => { if (_currentItem is not null) RestoreRequested?.Invoke(this, _currentItem.Id); };
+        _mnuMoreDelete.Click += (_, _) => { if (_currentItem is not null) DeleteRequested?.Invoke(this, (_currentItem.Id, _isTrashView)); };
+        _moreActionsMenu.Items.AddRange([_mnuMoreSave, new ToolStripSeparator(), _mnuMoreExportMd, _mnuMoreExportPdf, new ToolStripSeparator(), _mnuMoreRestore, _mnuMoreDelete]);
 
-        var bodyContainer = new Panel { Dock = DockStyle.Fill, Padding = new Padding(24, 16, 24, 12) };
+        _btnMoreActions = new MicaIconButton
+        {
+            Dock = DockStyle.Right,
+            Size = new Size(30, 30),
+            Glyph = MicaGlyph.MoreActions,
+            IconSize = 17,
+            ShowFrame = false
+        };
+        _btnMoreActions.Click += (_, _) => _moreActionsMenu.Show(_btnMoreActions, new Point(0, _btnMoreActions.Height + 2));
+
+        _editorSubBar.Controls.Add(subLeft);
+        _editorSubBar.Controls.Add(_btnMoreActions);
+
+        var bodyContainer = new Panel { Dock = DockStyle.Fill, Padding = new Padding(26, 16, 26, 10) };
 
         var rootLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
-            RowCount = 7
+            RowCount = 6
         };
         rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -382,7 +410,6 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.Absolute, 11));
         rootLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
-        rootLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _txtTitle = new TextEdit { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 6) };
         _txtTitle.Properties.Appearance.Font = new Font("Segoe UI Semibold", 18.5f);
@@ -419,15 +446,15 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             MarkDirty();
         };
 
-        _cmbStatus = new ComboBoxEdit { Width = 96, Margin = new Padding(0, 2, 6, 2) };
+        _cmbStatus = new ComboBoxEdit { Width = 104, Margin = new Padding(0, 2, 6, 2) };
         _cmbStatus.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
-        _cmbStatus.Properties.Items.AddRange(new[] { WorkTaskStatus.Todo, WorkTaskStatus.InProgress, WorkTaskStatus.Done });
         _cmbStatus.SelectedIndexChanged += (_, _) => MarkDirty();
 
-        _cmbPriority = new ComboBoxEdit { Width = 84, Margin = new Padding(0, 2, 6, 2) };
+        _cmbPriority = new ComboBoxEdit { Width = 96, Margin = new Padding(0, 2, 6, 2) };
         _cmbPriority.Properties.TextEditStyle = TextEditStyles.DisableTextEditor;
-        _cmbPriority.Properties.Items.AddRange(new[] { WorkTaskPriority.Low, WorkTaskPriority.Medium, WorkTaskPriority.High });
         _cmbPriority.SelectedIndexChanged += (_, _) => MarkDirty();
+
+        PopulateLocalizedTaskDropdowns(isTr: false);
 
         _dtDueDate = new DateEdit { Width = 108, Margin = new Padding(0, 2, 10, 2) };
         _dtDueDate.Properties.AllowNullInput = DevExpress.Utils.DefaultBoolean.True;
@@ -449,10 +476,10 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             }
         };
 
-        var statusBox = new MicaRoundedBox(_cmbStatus, 6, new Padding(7, 3, 4, 2)) { Size = new Size(106, 28), Margin = new Padding(0, 1, 6, 2) };
+        var statusBox = new MicaRoundedBox(_cmbStatus, 6, new Padding(7, 3, 4, 2)) { Size = new Size(124, 28), Margin = new Padding(0, 1, 6, 2) };
         var priorityBox = new MicaRoundedBox(_cmbPriority, 6, new Padding(7, 3, 4, 2)) { Size = new Size(116, 28), Margin = new Padding(0, 1, 6, 2) };
         var dueBox = new MicaRoundedBox(_dtDueDate, 6, new Padding(7, 3, 4, 2)) { Size = new Size(118, 28), Margin = new Padding(0, 1, 8, 2) };
-        var tagInputBox = new MicaRoundedBox(_txtNewTag, 6, new Padding(8, 4, 6, 3)) { Size = new Size(88, 28), Margin = new Padding(0, 1, 0, 2) };
+        var tagInputBox = new MicaRoundedBox(_txtNewTag, 6, new Padding(8, 4, 6, 3)) { Size = new Size(92, 28), Margin = new Padding(0, 1, 0, 2) };
 
         metaFlow.Controls.AddRange(new Control[]
         {
@@ -544,66 +571,12 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _splitContainer.Panel1.Controls.Add(_memoContent);
         _splitContainer.Panel2.Controls.Add(_rtfPreview);
 
-        var bottomBar = new Panel
-        {
-            Dock = DockStyle.Fill,
-            Height = 40,
-            Padding = new Padding(0, 8, 0, 0)
-        };
-        var rightActionBar = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Right,
-            AutoSize = true,
-            WrapContents = false,
-            FlowDirection = FlowDirection.RightToLeft
-        };
-        _btnSave = new MicaButton { Size = new Size(82, 30), Margin = new Padding(6, 0, 0, 0), Kind = MicaButtonKind.Primary };
-        _btnExportMd = new MicaButton { Size = new Size(134, 30), Margin = new Padding(6, 0, 0, 0), Kind = MicaButtonKind.Secondary };
-        _btnExportPdf = new MicaButton { Size = new Size(98, 30), Margin = new Padding(6, 0, 0, 0), Kind = MicaButtonKind.Secondary };
-        _btnRestore = new MicaButton { Size = new Size(94, 30), Margin = new Padding(6, 0, 0, 0), Kind = MicaButtonKind.Secondary, Visible = false };
-        _btnDelete = new MicaButton { Dock = DockStyle.Left, Width = 136, Kind = MicaButtonKind.Ghost, Glyph = MicaGlyph.Trash, AlignLeft = true };
-
-        _btnSave.Click += (_, _) => CommitPendingChanges(isSilent: false);
-        _btnExportMd.Click += (_, _) =>
-        {
-            if (_currentItem is not null)
-            {
-                ExportMarkdownRequested?.Invoke(this, _currentItem.Id);
-            }
-        };
-        _btnExportPdf.Click += (_, _) =>
-        {
-            if (_currentItem is not null)
-            {
-                ExportPdfRequested?.Invoke(this, _currentItem.Id);
-            }
-        };
-        _btnDelete.Click += (_, _) =>
-        {
-            if (_currentItem is not null)
-            {
-                DeleteRequested?.Invoke(this, (_currentItem.Id, _isTrashView));
-            }
-        };
-        _btnRestore.Click += (_, _) =>
-        {
-            if (_currentItem is not null)
-            {
-                RestoreRequested?.Invoke(this, _currentItem.Id);
-            }
-        };
-
-        rightActionBar.Controls.AddRange(new Control[] { _btnSave, _btnExportPdf, _btnExportMd, _btnRestore });
-        bottomBar.Controls.Add(_btnDelete);
-        bottomBar.Controls.Add(rightActionBar);
-
         rootLayout.Controls.Add(_txtTitle, 0, 0);
         rootLayout.Controls.Add(_detachedBanner, 0, 1);
         rootLayout.Controls.Add(metaFlow, 0, 2);
         rootLayout.Controls.Add(_wikiLinksPanel, 0, 3);
         rootLayout.Controls.Add(_metaDivider, 0, 4);
         rootLayout.Controls.Add(_splitContainer, 0, 5);
-        rootLayout.Controls.Add(bottomBar, 0, 6);
 
         bodyContainer.Controls.Add(rootLayout);
         _writingHost.Controls.Add(bodyContainer);
@@ -641,6 +614,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     public event EventHandler<Guid>? RestoreRequested;
     public event EventHandler<FileLink>? RelinkFileRequested;
     public event EventHandler<(Guid SourceItemId, string TargetTitle)>? WikiLinkActivated;
+    public event EventHandler<(string WordStats, string SaveLabel, bool IsDirty)>? StatusChanged;
 
     public void SaveCurrent() => CommitPendingChanges(isSilent: false);
 
@@ -665,8 +639,8 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     public void SetTrashMode(bool isTrashView)
     {
         _isTrashView = isTrashView;
-        _btnRestore.Visible = isTrashView;
-        _btnSave.Enabled = !isTrashView;
+        _mnuMoreRestore.Visible = isTrashView;
+        _mnuMoreSave.Enabled = !isTrashView;
         _mnuRestore.Visible = isTrashView;
     }
 
@@ -704,26 +678,18 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         theme.StyleDateEdit(_dtDueDate, p.Card);
         _tglTask.ApplyTheme(p);
 
-        foreach (var lbl in new[] { _lblWikiLinksCap, _lblBacklinksCap, _lblWordStats })
+        foreach (var lbl in new[] { _lblWikiLinksCap, _lblBacklinksCap })
         {
             lbl.Appearance.ForeColor = p.Muted;
             lbl.Appearance.Options.UseForeColor = true;
         }
 
-        _lblSaveStatus.Appearance.ForeColor = _isDirty ? p.Warning : p.Success;
-        _lblSaveStatus.Appearance.Options.UseForeColor = true;
-
         _btnFmtBold.ApplyTheme(p);
         _btnFmtCode.ApplyTheme(p);
         _btnFmtTask.ApplyTheme(p);
         _btnFmtWiki.ApplyTheme(p);
+        _btnMoreActions.ApplyTheme(p);
         _modeSegmentHost.ApplyTheme(p);
-
-        _btnSave.ApplyTheme(p);
-        _btnExportMd.ApplyTheme(p);
-        _btnExportPdf.ApplyTheme(p);
-        _btnRestore.ApplyTheme(p);
-        _btnDelete.ApplyTheme(p);
 
         UpdateModeButtonsTheme();
         _emptyState.ApplyTheme(theme);
@@ -795,8 +761,8 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
                     .Replace("\r\n", "\n")
                     .Replace("\n", Environment.NewLine);
                 _tglTask.IsOn = selectedItem.IsTaskEnabled;
-                _cmbStatus.SelectedItem = selectedItem.TaskStatus == WorkTaskStatus.None ? WorkTaskStatus.Todo : selectedItem.TaskStatus;
-                _cmbPriority.SelectedItem = selectedItem.Priority;
+                SelectStatusValue(selectedItem.TaskStatus == WorkTaskStatus.None ? WorkTaskStatus.Todo : selectedItem.TaskStatus);
+                SelectPriorityValue(selectedItem.Priority);
                 _dtDueDate.EditValue = selectedItem.DueDateUtc?.ToLocalTime();
                 _isDirty = false;
                 UpdateSaveStatusLabel();
@@ -831,19 +797,16 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     public void ApplyLocalization(ILocalizationService localization)
     {
         _loc = localization;
+        var tr = localization.CurrentLanguage == "tr";
         _emptyState.ApplyLocalization(localization);
         _txtTitle.Properties.NullValuePrompt = localization.GetString("Editor.TitlePlaceholder");
-        _tglTask.Text = localization.CurrentLanguage == "tr" ? "Görev" : "Task";
+        _tglTask.Text = tr ? "Görev" : "Task";
+        _dtDueDate.Properties.NullText = tr ? "Bitiş tarihi" : "Due date";
+        _txtNewTag.Properties.NullValuePrompt = tr ? "+ etiket" : "+ tag";
+        PopulateLocalizedTaskDropdowns(tr);
         _lblWikiLinksCap.Text = localization.GetString("Editor.WikiLinks") + ":";
         _lblBacklinksCap.Text = localization.GetString("Editor.Backlinks") + ":";
         UpdateWordStats();
-        _btnSave.Text = localization.GetString("Action.Save");
-        _btnExportMd.Text = localization.GetString("Action.ExportMarkdown");
-        _btnExportPdf.Text = localization.CurrentLanguage == "tr" ? "PDF Raporu" : "Export PDF";
-        _btnRestore.Text = localization.GetString("Action.Restore");
-        _btnDelete.Text = _isTrashView
-            ? localization.GetString("Action.DeleteForever")
-            : localization.GetString("Action.Delete");
 
         _btnFocusMode.Text = localization.GetString("Editor.FocusMode");
         _btnModeEdit.Text = localization.GetString("Editor.ModeEdit");
@@ -851,13 +814,21 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _btnModePreview.Text = localization.GetString("Editor.ModePreview");
         _btnBannerRelink.Text = localization.GetString("Action.Relink");
 
-        _mnuExportMd.Text = localization.GetString("Action.ExportMarkdown");
-        _mnuRestore.Text = localization.GetString("Action.Restore");
-        _mnuDelete.Text = _isTrashView
+        _mnuMoreSave.Text = $"{localization.GetString("Action.Save")} (Ctrl+S)";
+        _mnuMoreExportMd.Text = localization.GetString("Action.ExportMarkdown");
+        _mnuMoreExportPdf.Text = tr ? "PDF Raporu" : "Export PDF";
+        _mnuMoreRestore.Text = localization.GetString("Action.Restore");
+        _mnuMoreDelete.Text = _isTrashView
             ? localization.GetString("Action.DeleteForever")
             : localization.GetString("Action.Delete");
 
+        _mnuExportMd.Text = localization.GetString("Action.ExportMarkdown");
+        _mnuRestore.Text = localization.GetString("Action.Restore");
+        _mnuDelete.Text = _mnuMoreDelete.Text;
+
         UpdateSaveStatusLabel();
+        RefreshMarkdownPreview();
+        _itemList.Invalidate();
     }
 
     private void ToggleFocusMode()
@@ -938,7 +909,10 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             return;
         }
 
-        _rtfPreview.Rtf = MarkdownRtfRenderer.RenderToRtf(_memoContent.Text, _theme.Current);
+        var emptyHint = _loc?.CurrentLanguage == "tr"
+            ? "Henüz önizlenecek içerik yok."
+            : "Nothing to preview yet.";
+        _rtfPreview.Rtf = MarkdownRtfRenderer.RenderToRtf(_memoContent.Text, _theme.Current, emptyHint);
     }
 
     private void MarkDirty()
@@ -962,12 +936,8 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
                 ? (_loc?.GetString("Editor.Unsaved") ?? "Unsaved")
                 : (_loc?.GetString("Editor.AutoSaved") ?? "Auto-saved");
 
-        _lblSaveStatus.Text = $"●  {text}";
-        if (_theme is not null)
-        {
-            _lblSaveStatus.Appearance.ForeColor = _isDirty ? _theme.Current.Warning : _theme.Current.Success;
-            _lblSaveStatus.Appearance.Options.UseForeColor = true;
-        }
+        _lastSaveLabel = $"●  {text}";
+        StatusChanged?.Invoke(this, (_lastWordStats, _lastSaveLabel, _isDirty));
     }
 
     private void CommitPendingChanges(bool isSilent)
@@ -989,8 +959,8 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         }
 
         UpdateSaveStatusLabel(isSaving: true);
-        var status = _cmbStatus.SelectedItem is WorkTaskStatus st ? st : WorkTaskStatus.Todo;
-        var priority = _cmbPriority.SelectedItem is WorkTaskPriority pr ? pr : WorkTaskPriority.Medium;
+        var status = (_cmbStatus.SelectedItem as StatusChoice)?.Value ?? WorkTaskStatus.Todo;
+        var priority = (_cmbPriority.SelectedItem as PriorityChoice)?.Value ?? WorkTaskPriority.Medium;
         DateTime? dueUtc = _dtDueDate.DateTime == DateTime.MinValue || _dtDueDate.EditValue is null
             ? null
             : _dtDueDate.DateTime.ToUniversalTime();
@@ -1012,80 +982,142 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         var row = _rows[e.Index];
         var p = _theme.Current;
         var selected = (e.State & DrawItemState.Selected) != 0;
+        var tr = _loc?.CurrentLanguage == "tr";
 
         e.Cache.FillRectangle(p.Sidebar, e.Bounds);
-
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-        var cardRect = new RectangleF(e.Bounds.X + 4f, e.Bounds.Y + 3f, Math.Max(20, e.Bounds.Width - 8f), Math.Max(20, e.Bounds.Height - 6f));
-        using (var cardPath = RoundedDrawHelper.CreatePath(cardRect, 8f))
-        {
-            var cardFill = selected ? p.CardHover : Color.FromArgb(p.IsDark ? 145 : 225, p.Card);
-            var cardBorder = selected ? Color.FromArgb(165, p.Accent) : Color.FromArgb(110, p.Border);
-            using var cardBrush = new SolidBrush(cardFill);
-            using var cardPen = new Pen(cardBorder, selected ? 1.3f : 1f);
-            e.Graphics.FillPath(cardBrush, cardPath);
-            e.Graphics.DrawPath(cardPen, cardPath);
-        }
 
+        // Clean borderless VS Code/Obsidian list row — soft rounded highlight ONLY when selected!
         if (selected)
         {
+            var selRect = new RectangleF(e.Bounds.X + 4f, e.Bounds.Y + 2f, Math.Max(20, e.Bounds.Width - 8f), Math.Max(20, e.Bounds.Height - 4f));
+            using var selPath = RoundedDrawHelper.CreatePath(selRect, 7f);
+            using var selBrush = new SolidBrush(p.CardHover);
+            e.Graphics.FillPath(selBrush, selPath);
+
             using var accentBar = new SolidBrush(p.Accent);
-            e.Graphics.FillRectangle(accentBar, cardRect.X + 1, cardRect.Y + 11, 3, cardRect.Height - 22);
+            e.Graphics.FillRectangle(accentBar, selRect.X + 1, selRect.Y + 10, 2.5f, selRect.Height - 20);
+        }
+        else
+        {
+            using var sepPen = new Pen(Color.FromArgb(55, p.Border), 1f);
+            e.Graphics.DrawLine(sepPen, e.Bounds.X + 12, e.Bounds.Bottom - 1, e.Bounds.Right - 12, e.Bounds.Bottom - 1);
         }
 
         var left = e.Bounds.X + 14;
-        var width = Math.Max(40, e.Bounds.Width - 26);
+        var dateW = 54;
+        var titleW = Math.Max(40, e.Bounds.Width - 26 - dateW);
+        var fullW = Math.Max(40, e.Bounds.Width - 26);
 
-        using var titleFont = new Font("Segoe UI Semibold", 9.5f);
+        using var titleFont = new Font("Segoe UI Semibold", 9.25f);
         using var prevFont = new Font("Segoe UI", 8.25f);
-        using var badgeFont = new Font("Segoe UI Semibold", 7.5f);
+        using var badgeFont = new Font("Segoe UI Semibold", 7.25f);
 
+        // Row 1: Title (left) + Date (right) — date NEVER collides with badges!
         TextRenderer.DrawText(
             e.Graphics,
             row.Title,
             titleFont,
-            new Rectangle(left, e.Bounds.Y + 8, width, 21),
-            p.Text,
+            new Rectangle(left, e.Bounds.Y + 8, titleW, 20),
+            selected ? p.Text : Color.FromArgb(235, p.Text),
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-        var preview = string.IsNullOrWhiteSpace(row.Preview) ? "—" : row.Preview;
-        TextRenderer.DrawText(
-            e.Graphics,
-            preview,
-            prevFont,
-            new Rectangle(left, e.Bounds.Y + 29, width, 38),
-            p.Muted,
-            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-
-        var badgeX = left;
-        var badgeY = e.Bounds.Y + 71;
-
-        if (row.IsTaskEnabled)
-        {
-            var taskColor = row.TaskStatusText == nameof(WorkTaskStatus.Done) ? p.Success : p.Accent;
-            badgeX += DrawInlineBadge(e.Graphics, badgeFont, row.TaskStatusText, badgeX, badgeY, taskColor, p.Canvas);
-        }
-
-        if (row.DetachedFileCount > 0)
-        {
-            badgeX += DrawInlineBadge(e.Graphics, badgeFont, $"Detached ({row.DetachedFileCount})", badgeX, badgeY, p.Warning, p.Canvas);
-        }
-        else if (row.FileCount > 0)
-        {
-            badgeX += DrawInlineBadge(e.Graphics, badgeFont, $"{row.FileCount} file", badgeX, badgeY, p.Success, p.Canvas);
-        }
-
         var dateText = MicaFormat.ShortDate(row.UpdatedAtUtc, _loc?.CurrentLanguage);
-        var dateRect = new Rectangle(e.Bounds.Right - 64, badgeY, 50, 17);
         TextRenderer.DrawText(
             e.Graphics,
             dateText,
             badgeFont,
-            dateRect,
+            new Rectangle(e.Bounds.Right - dateW - 10, e.Bounds.Y + 10, dateW, 16),
             p.Muted,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
+        // Row 2: Single clean preview line
+        var preview = string.IsNullOrWhiteSpace(row.Preview) ? "—" : row.Preview.Replace('\n', ' ');
+        TextRenderer.DrawText(
+            e.Graphics,
+            preview,
+            prevFont,
+            new Rectangle(left, e.Bounds.Y + 30, fullW, 18),
+            p.Muted,
+            TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        // Row 3: Localized compact badges (plenty of room, zero overlap!)
+        var badgeX = left;
+        var badgeY = e.Bounds.Y + 53;
+
+        if (row.IsTaskEnabled)
+        {
+            var taskColor = row.TaskStatusText == nameof(WorkTaskStatus.Done) ? p.Success : p.Accent;
+            var statusLabel = LocalizeStatusText(row.TaskStatusText, tr);
+            badgeX += DrawInlineBadge(e.Graphics, badgeFont, statusLabel, badgeX, badgeY, taskColor, p.Canvas);
+        }
+
+        if (row.DetachedFileCount > 0)
+        {
+            var detLabel = tr ? $"Kopuk ({row.DetachedFileCount})" : $"Detached ({row.DetachedFileCount})";
+            badgeX += DrawInlineBadge(e.Graphics, badgeFont, detLabel, badgeX, badgeY, p.Warning, p.Canvas);
+        }
+        else if (row.FileCount > 0)
+        {
+            var fileLabel = tr ? $"{row.FileCount} dosya" : (row.FileCount == 1 ? "1 file" : $"{row.FileCount} files");
+            badgeX += DrawInlineBadge(e.Graphics, badgeFont, fileLabel, badgeX, badgeY, p.Success, p.Canvas);
+        }
+
         e.Handled = true;
+    }
+
+    private void PopulateLocalizedTaskDropdowns(bool isTr)
+    {
+        var prevStatus = (_cmbStatus.SelectedItem as StatusChoice)?.Value ?? WorkTaskStatus.Todo;
+        var prevPriority = (_cmbPriority.SelectedItem as PriorityChoice)?.Value ?? WorkTaskPriority.Medium;
+
+        _suppressDirtyTracking = true;
+        try
+        {
+            _cmbStatus.Properties.Items.Clear();
+            _cmbStatus.Properties.Items.Add(new StatusChoice(WorkTaskStatus.Todo, isTr ? "Yapılacak" : "Todo"));
+            _cmbStatus.Properties.Items.Add(new StatusChoice(WorkTaskStatus.InProgress, isTr ? "Devam Ediyor" : "In Progress"));
+            _cmbStatus.Properties.Items.Add(new StatusChoice(WorkTaskStatus.Done, isTr ? "Tamamlandı" : "Done"));
+            SelectStatusValue(prevStatus);
+
+            _cmbPriority.Properties.Items.Clear();
+            _cmbPriority.Properties.Items.Add(new PriorityChoice(WorkTaskPriority.Low, isTr ? "Düşük" : "Low"));
+            _cmbPriority.Properties.Items.Add(new PriorityChoice(WorkTaskPriority.Medium, isTr ? "Orta" : "Medium"));
+            _cmbPriority.Properties.Items.Add(new PriorityChoice(WorkTaskPriority.High, isTr ? "Yüksek" : "High"));
+            SelectPriorityValue(prevPriority);
+        }
+        finally
+        {
+            _suppressDirtyTracking = false;
+        }
+    }
+
+    private void SelectStatusValue(WorkTaskStatus value)
+    {
+        _cmbStatus.SelectedItem = _cmbStatus.Properties.Items.Cast<StatusChoice>()
+            .FirstOrDefault(x => x.Value == value) ?? _cmbStatus.Properties.Items[0];
+    }
+
+    private void SelectPriorityValue(WorkTaskPriority value)
+    {
+        _cmbPriority.SelectedItem = _cmbPriority.Properties.Items.Cast<PriorityChoice>()
+            .FirstOrDefault(x => x.Value == value) ?? _cmbPriority.Properties.Items[1];
+    }
+
+    private static string LocalizeStatusText(string statusText, bool isTr)
+    {
+        if (!isTr)
+        {
+            return statusText == nameof(WorkTaskStatus.InProgress) ? "In Progress" : statusText;
+        }
+
+        return statusText switch
+        {
+            nameof(WorkTaskStatus.Todo) => "Yapılacak",
+            nameof(WorkTaskStatus.InProgress) => "Devam Ediyor",
+            nameof(WorkTaskStatus.Done) => "Tamamlandı",
+            _ => statusText
+        };
     }
 
     private static int DrawInlineBadge(Graphics g, Font font, string text, int x, int y, Color fg, Color bg)
@@ -1155,9 +1187,10 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             ? 0
             : text.Replace("\r\n", "\n").Split('\n').Length;
         var isTr = _loc?.CurrentLanguage == "tr";
-        _lblWordStats.Text = isTr
+        _lastWordStats = isTr
             ? $"{words} kelime  ·  {lines} satır"
             : $"{words} words  ·  {lines} lines";
+        StatusChanged?.Invoke(this, (_lastWordStats, _lastSaveLabel, _isDirty));
     }
 
     private void RefreshWikiLinkChips()
