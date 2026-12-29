@@ -97,15 +97,19 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
             Padding = new Padding(14)
         };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 12));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _txtQuery = new TextEdit();
         _txtQuery.Properties.NullValuePrompt = placeholder;
-        _txtQuery.Properties.Appearance.Font = new Font("Segoe UI", 10.5f);
-        var queryBox = new MicaRoundedBox(_txtQuery, 8, new Padding(12, 8, 12, 7)) { Dock = DockStyle.Fill, Height = 40 };
+        var queryFont = new Font("Segoe UI", 10.5f);
+        _txtQuery.Properties.Appearance.Font = queryFont;
+        _txtQuery.Properties.Appearance.Options.UseFont = true;
+        _txtQuery.Properties.AppearanceFocused.Font = queryFont;
+        _txtQuery.Properties.AppearanceFocused.Options.UseFont = true;
+        var queryBox = new MicaRoundedBox(_txtQuery, 8, new Padding(12, 4, 12, 4)) { Dock = DockStyle.Fill, Height = 42 };
         theme.StyleTextEdit(_txtQuery, p.Canvas, framed: true);
         _txtQuery.TextChanged += (_, _) => FilterResults();
         _txtQuery.KeyDown += OnInputKeyDown;

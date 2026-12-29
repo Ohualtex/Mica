@@ -336,6 +336,7 @@ public sealed class MicaThemeManager : IDisposable
     {
         var p = Current;
         tree.BorderStyle = BorderStyles.NoBorder;
+        tree.OptionsBehavior.AllowPixelScrolling = DevExpress.Utils.DefaultBoolean.True;
         tree.OptionsView.ShowHorzLines = false;
         tree.OptionsView.ShowVertLines = false;
         tree.Appearance.Empty.BackColor = p.Sidebar;
@@ -358,6 +359,7 @@ public sealed class MicaThemeManager : IDisposable
     {
         var p = Current;
         view.BorderStyle = BorderStyles.NoBorder;
+        view.OptionsBehavior.AllowPixelScrolling = DevExpress.Utils.DefaultBoolean.True;
         view.OptionsView.ShowVerticalLines = DevExpress.Utils.DefaultBoolean.False;
         view.Appearance.Empty.BackColor = p.Canvas;
         view.Appearance.Empty.Options.UseBackColor = true;

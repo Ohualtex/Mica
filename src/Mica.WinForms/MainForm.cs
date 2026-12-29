@@ -63,6 +63,8 @@ public sealed class MainForm : XtraForm
     // Far-Left VS Code Activity Bar
     private readonly Panel _activityBar;
     private readonly Panel _activityDivider;
+    private readonly Panel _activityViewsSep;
+    private readonly Panel _activitySettingsSep;
     private readonly MicaActivityButton _btnViewEditor;
     private readonly MicaActivityButton _btnSideCodebase;
     private readonly MicaActivityButton _btnSideContext;
@@ -229,14 +231,17 @@ public sealed class MainForm : XtraForm
         _activityBar = new Panel { Dock = DockStyle.Left, Width = 48, Padding = new Padding(0, 6, 0, 8) };
         _activityDivider = new Panel { Dock = DockStyle.Left, Width = 1 };
 
-        _btnViewEditor = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.ViewEditor, IsActive = true };
+        _btnViewEditor = new MicaActivityButton { Dock = DockStyle.Bottom, Glyph = MicaGlyph.ViewEditor, IsActive = true };
         _btnSideCodebase = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.CodeRepo };
         _btnSideContext = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.WikiLink };
-        _btnViewGrid = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.ViewTable };
-        _btnViewBoard = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.ViewBoard };
-        _btnViewGraph = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.ViewGraph };
+        _btnViewGrid = new MicaActivityButton { Dock = DockStyle.Bottom, Glyph = MicaGlyph.ViewTable };
+        _btnViewBoard = new MicaActivityButton { Dock = DockStyle.Bottom, Glyph = MicaGlyph.ViewBoard };
+        _btnViewGraph = new MicaActivityButton { Dock = DockStyle.Bottom, Glyph = MicaGlyph.ViewGraph };
         _btnActivitySearch = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.Search };
         _btnSettings = new MicaActivityButton { Dock = DockStyle.Bottom, Glyph = MicaGlyph.Settings };
+
+        _activityViewsSep = new Panel { Dock = DockStyle.Bottom, Height = 1 };
+        _activitySettingsSep = new Panel { Dock = DockStyle.Bottom, Height = 1 };
 
         _btnViewEditor.Click += async (_, _) =>
         {
@@ -259,14 +264,19 @@ public sealed class MainForm : XtraForm
         _btnActivitySearch.Click += async (_, _) => await OpenQuickSwitcherAsync();
         _btnSettings.Click += async (_, _) => await OpenSettingsAsync();
 
-        // DockStyle.Top controls stack in reverse add order
-        _activityBar.Controls.Add(_btnViewGraph);
-        _activityBar.Controls.Add(_btnViewBoard);
-        _activityBar.Controls.Add(_btnViewGrid);
+        // Top group (Sidebar & Search): reverse add order -> Search, Codebase, Context
         _activityBar.Controls.Add(_btnSideContext);
         _activityBar.Controls.Add(_btnSideCodebase);
-        _activityBar.Controls.Add(_btnViewEditor);
         _activityBar.Controls.Add(_btnActivitySearch);
+
+        // Bottom group (Views separated by thin 1px dividers above Settings):
+        // DockStyle.Bottom stacks from bottom up in reverse add order
+        _activityBar.Controls.Add(_activityViewsSep);
+        _activityBar.Controls.Add(_btnViewEditor);
+        _activityBar.Controls.Add(_btnViewGrid);
+        _activityBar.Controls.Add(_btnViewBoard);
+        _activityBar.Controls.Add(_btnViewGraph);
+        _activityBar.Controls.Add(_activitySettingsSep);
         _activityBar.Controls.Add(_btnSettings);
 
         // --- 24px Bottom VS Code Status Bar ---
@@ -2338,7 +2348,7 @@ public sealed class MainForm : XtraForm
         _viewHost.BackColor = p.Canvas;
         _rightInspectorHost.BackColor = p.Sidebar;
 
-        foreach (var div in new[] { _topDivider, _topTabSep, _activityDivider, _statusDivider, _leftIconsDivider, _spacesHeaderDivider })
+        foreach (var div in new[] { _topDivider, _topTabSep, _activityDivider, _activityViewsSep, _activitySettingsSep, _statusDivider, _leftIconsDivider, _spacesHeaderDivider })
         {
             div.BackColor = p.Border;
         }

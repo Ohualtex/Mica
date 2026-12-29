@@ -122,6 +122,7 @@ public sealed class SettingsViewControl : XtraUserControl
 
         // Right Scrollable Settings Canvas
         _contentScroll = new XtraScrollableControl { Dock = DockStyle.Fill, Padding = new Padding(44, 30, 44, 28), AutoScroll = true };
+        _contentScroll.VerticalScroll.SmallChange = 18;
         var contentColumn = new Panel { Dock = DockStyle.Top, AutoSize = true, MaximumSize = new Size(640, 0), Width = 620 };
 
         // --- Appearance & Language Page ---

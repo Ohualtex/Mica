@@ -107,6 +107,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
             AutoScroll = true,
             Padding = new Padding(10, 10, 10, 10)
         };
+        _chatScroll.VerticalScroll.SmallChange = 18;
         _chatStack = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.TopDown,

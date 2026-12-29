@@ -45,7 +45,7 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
 
         var leftBar = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
         _txtSearch = new TextEdit { Font = new Font("Segoe UI", 9f) };
-        var searchBox = new MicaRoundedBox(_txtSearch, 6, new Padding(9, 4, 9, 3)) { Size = new Size(290, 28), Margin = new Padding(0, 1, 8, 0) };
+        var searchBox = new MicaRoundedBox(_txtSearch, 6, new Padding(10, 3, 10, 3)) { Size = new Size(290, 30), Margin = new Padding(0, 0, 8, 0) };
         _btnClearSearch = new MicaButton { Size = new Size(64, 26), Text = "Clear", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 2, 0, 0), Visible = false };
         leftBar.Controls.AddRange([searchBox, _btnClearSearch]);
 
@@ -70,6 +70,7 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
 
         _gridView.OptionsBehavior.Editable = false;
         _gridView.OptionsBehavior.ReadOnly = true;
+        _gridView.OptionsBehavior.AllowPixelScrolling = DevExpress.Utils.DefaultBoolean.True;
         _gridView.OptionsView.ShowGroupPanel = false;
         _gridView.OptionsView.ShowIndicator = false;
         _gridView.OptionsView.EnableAppearanceEvenRow = true;
