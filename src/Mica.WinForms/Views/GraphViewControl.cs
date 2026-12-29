@@ -1082,10 +1082,18 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         _isPanning = _draggingNode is null;
         _selectedNode = _draggingNode;
 
-        if (_draggingNode is not null && _draggingNode.Kind is GraphNodeKind.Note or GraphNodeKind.Task)
+        if (_draggingNode is null)
+        {
+            _selectedItemId = null;
+        }
+        else if (_draggingNode.Kind is GraphNodeKind.Note or GraphNodeKind.Task)
         {
             _selectedItemId = _draggingNode.EntityId;
             ItemSelected?.Invoke(this, _draggingNode.EntityId);
+        }
+        else
+        {
+            _selectedItemId = null;
         }
 
         _canvas.Invalidate();
