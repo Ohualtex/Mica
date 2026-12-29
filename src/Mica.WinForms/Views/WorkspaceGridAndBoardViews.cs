@@ -220,11 +220,32 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
                 _ => p.Success
             };
 
+        var tr = _loc?.CurrentLanguage == "tr";
+        var displayText = text;
+        if (tr)
+        {
+            displayText = e.Column == _colStatus
+                ? row.TaskStatusText switch
+                {
+                    nameof(WorkTaskStatus.Done) => "Tamamlandı",
+                    nameof(WorkTaskStatus.InProgress) => "Devam Ediyor",
+                    nameof(WorkTaskStatus.Todo) => "Yapılacak",
+                    _ => text
+                }
+                : row.PriorityText switch
+                {
+                    nameof(WorkTaskPriority.High) => "Yüksek",
+                    nameof(WorkTaskPriority.Medium) => "Orta",
+                    nameof(WorkTaskPriority.Low) => "Düşük",
+                    _ => text
+                };
+        }
+
         e.DefaultDraw();
         e.Cache.FillRectangle(e.Appearance.BackColor, e.Bounds);
 
         using var pillFont = new Font("Segoe UI Semibold", 8.25f);
-        var size = TextRenderer.MeasureText(text, pillFont, Size.Empty, TextFormatFlags.NoPadding);
+        var size = TextRenderer.MeasureText(displayText, pillFont, Size.Empty, TextFormatFlags.NoPadding);
         var pillW = Math.Min(e.Bounds.Width - 10, size.Width + 16);
         var pillRect = new RectangleF(e.Bounds.X + 4, e.Bounds.Y + (e.Bounds.Height - 22) / 2f, pillW, 22);
         using var path = RoundedDrawHelper.CreatePath(pillRect, 6f);
@@ -236,7 +257,7 @@ public sealed class GridViewControl : XtraUserControl, IWorkspaceView
 
         TextRenderer.DrawText(
             e.Graphics,
-            text,
+            displayText,
             pillFont,
             Rectangle.Round(pillRect),
             fg,
@@ -316,13 +337,13 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
 
         var leftBar = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
         _filterSegment = new MicaSegmentHost { Padding = new Padding(3), CornerRadius = 7, Margin = new Padding(0, 0, 14, 0) };
-        _btnAllItems = new MicaIconButton { Size = new Size(84, 24), BadgeText = "All Items", IsActive = true, Margin = new Padding(0, 0, 2, 0) };
-        _btnTasksOnly = new MicaIconButton { Size = new Size(92, 24), BadgeText = "Tasks Only", IsActive = false, Margin = new Padding(0) };
+        _btnAllItems = new MicaIconButton { Size = new Size(94, 24), BadgeText = "All Items", IsActive = true, Margin = new Padding(0, 0, 2, 0) };
+        _btnTasksOnly = new MicaIconButton { Size = new Size(134, 24), BadgeText = "Tasks Only", IsActive = false, Margin = new Padding(0) };
         _btnAllItems.Click += (_, _) => SetTasksFilter(false);
         _btnTasksOnly.Click += (_, _) => SetTasksFilter(true);
         _filterSegment.Controls.AddRange([_btnAllItems, _btnTasksOnly]);
 
-        _statsPanel = new Panel { Size = new Size(290, 30), Margin = new Padding(0, 2, 0, 0) };
+        _statsPanel = new Panel { Size = new Size(360, 30), Margin = new Padding(0, 2, 0, 0) };
         _statsPanel.Paint += OnPaintStatsDots;
         leftBar.Controls.AddRange([_filterSegment, _statsPanel]);
 
@@ -605,6 +626,15 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _lblHint.Text = tr
             ? "Kartları sütunlar arasında sürükleyerek görev durumunu güncelle"
             : "Drag cards between columns to change status";
+
+        if (_tileView.OptionsKanban.Groups.Count >= 4)
+        {
+            _tileView.OptionsKanban.Groups[0].Caption = tr ? "Yapılacak" : "Todo";
+            _tileView.OptionsKanban.Groups[1].Caption = tr ? "Devam Ediyor" : "In Progress";
+            _tileView.OptionsKanban.Groups[2].Caption = tr ? "Tamamlandı" : "Done";
+            _tileView.OptionsKanban.Groups[3].Caption = tr ? "Notlar" : "Notes";
+        }
+
         if (_theme is not null)
         {
             _btnAllItems.ApplyTheme(_theme.Current);
@@ -626,12 +656,13 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         var prog = _allRows.Count(r => r.IsTaskEnabled && r.TaskStatusText == nameof(WorkTaskStatus.InProgress));
         var done = _allRows.Count(r => r.IsTaskEnabled && r.TaskStatusText == nameof(WorkTaskStatus.Done));
 
+        var tr = _loc?.CurrentLanguage == "tr";
         using var font = new Font("Segoe UI Semibold", 8.5f);
         var entries = new[]
         {
-            (p.Warning, $"Todo {todo}"),
-            (p.Accent, $"In Progress {prog}"),
-            (p.Success, $"Done {done}")
+            (p.Warning, tr ? $"Yapılacak {todo}" : $"Todo {todo}"),
+            (p.Accent, tr ? $"Devam Ediyor {prog}" : $"In Progress {prog}"),
+            (p.Success, tr ? $"Tamamlandı {done}" : $"Done {done}")
         };
 
         var x = 0f;

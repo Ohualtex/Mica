@@ -37,6 +37,7 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
 
     private readonly List<QuickEntry> _allEntries;
     private readonly MicaPalette _palette;
+    private readonly bool _isTurkish;
     private readonly TextEdit _txtQuery;
     private readonly ListBoxControl _listResults;
 
@@ -45,11 +46,13 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
         IReadOnlyList<Space> spaces,
         MicaThemeManager theme,
         string placeholder,
-        IEnumerable<QuickEntry>? extraEntries = null)
+        IEnumerable<QuickEntry>? extraEntries = null,
+        bool isTurkish = false)
         : base(theme)
     {
         var p = theme.Current;
         _palette = p;
+        _isTurkish = isTurkish;
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         ClientSize = new Size(640, 440);
@@ -57,20 +60,30 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
 
         _allEntries =
         [
-            new QuickEntry(QuickActionKind.CreateNote, null, "New Note / Item", "Ctrl+N"),
-            new QuickEntry(QuickActionKind.LinkFile, null, "Link File", "Ctrl+O"),
-            new QuickEntry(QuickActionKind.LinkFolder, null, "Link Code Folder", "Codebase"),
-            new QuickEntry(QuickActionKind.VerifyLinks, null, "Verify Physical File Links", "Check Detached")
+            new QuickEntry(QuickActionKind.CreateNote, null, isTurkish ? "Yeni Not / Öğe" : "New Note / Item", "Ctrl+N"),
+            new QuickEntry(QuickActionKind.LinkFile, null, isTurkish ? "Dosya Bağla" : "Link File", "Ctrl+O"),
+            new QuickEntry(QuickActionKind.LinkFolder, null, isTurkish ? "Kod Klasörü Bağla" : "Link Code Folder", isTurkish ? "Kod Tabanı" : "Codebase"),
+            new QuickEntry(QuickActionKind.VerifyLinks, null, isTurkish ? "Fiziksel Dosya Bağlarını Doğrula" : "Verify Physical File Links", isTurkish ? "Kopuk Kontrolü" : "Check Detached")
         ];
 
         foreach (var space in spaces.OrderBy(s => s.Name))
         {
-            _allEntries.Add(new QuickEntry(QuickActionKind.OpenSpace, space.Id, space.Name, "Space"));
+            _allEntries.Add(new QuickEntry(QuickActionKind.OpenSpace, space.Id, space.Name, isTurkish ? "Alan" : "Space"));
         }
 
         foreach (var item in items.OrderByDescending(i => i.UpdatedAtUtc))
         {
-            var tagHint = item.IsTaskEnabled ? item.TaskStatus.ToString() : "Note";
+            var tagHint = item.IsTaskEnabled
+                ? (isTurkish
+                    ? item.TaskStatus switch
+                    {
+                        Mica.Domain.Enums.WorkTaskStatus.Done => "Tamamlandı",
+                        Mica.Domain.Enums.WorkTaskStatus.InProgress => "Devam Ediyor",
+                        Mica.Domain.Enums.WorkTaskStatus.Todo => "Yapılacak",
+                        _ => "Görev"
+                    }
+                    : item.TaskStatus.ToString())
+                : (isTurkish ? "Not" : "Note");
             _allEntries.Add(new QuickEntry(QuickActionKind.OpenItem, item.Id, item.Title, tagHint));
         }
 
@@ -129,7 +142,7 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
         var hintBar = new LabelControl
         {
             Dock = DockStyle.Fill,
-            Text = "↑↓ Navigate   ·   Enter Select   ·   Esc Close",
+            Text = isTurkish ? "↑↓ Gezin   ·   Enter Seç   ·   Esc Kapat" : "↑↓ Navigate   ·   Enter Select   ·   Esc Close",
             Padding = new Padding(2, 6, 0, 0)
         };
         hintBar.Appearance.Font = new Font("Segoe UI", 8f);
@@ -217,13 +230,14 @@ public sealed class QuickSwitcherDialog : MicaDialogForm
             e.Graphics.DrawPath(borderPen, rowPath);
         }
 
+        var isNote = entry.Subtitle is "Note" or "Not";
         var (badgeText, badgeCol) = entry.Kind switch
         {
-            QuickActionKind.OpenItem => (entry.Subtitle == "Note" ? "Note" : "Task", entry.Subtitle == "Note" ? _palette.Accent : _palette.Success),
-            QuickActionKind.OpenSpace => ("Space", _palette.Muted),
-            QuickActionKind.OpenCodeFile => ("Code", _palette.Success),
-            QuickActionKind.OpenCodeSymbol => ("Symbol", _palette.Accent),
-            _ => ("Action", _palette.Warning)
+            QuickActionKind.OpenItem => (isNote ? (_isTurkish ? "Not" : "Note") : (_isTurkish ? "Görev" : "Task"), isNote ? _palette.Accent : _palette.Success),
+            QuickActionKind.OpenSpace => (_isTurkish ? "Alan" : "Space", _palette.Muted),
+            QuickActionKind.OpenCodeFile => (_isTurkish ? "Kod" : "Code", _palette.Success),
+            QuickActionKind.OpenCodeSymbol => (_isTurkish ? "Sembol" : "Symbol", _palette.Accent),
+            _ => (_isTurkish ? "Eylem" : "Action", _palette.Warning)
         };
 
         using var badgeFont = new Font("Segoe UI Semibold", 7.75f);

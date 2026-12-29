@@ -1071,7 +1071,8 @@ public sealed class MainForm : XtraForm
             spaces,
             _context.Theme,
             _context.Localization.GetString("Action.SearchPlaceholder"),
-            extraEntries);
+            extraEntries,
+            isTurkish: _context.Localization.CurrentLanguage == "tr");
 
         if (dlg.ShowDialog(this) != DialogResult.OK || dlg.SelectedEntry is null)
         {

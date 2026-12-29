@@ -427,7 +427,7 @@ public sealed class LeftContextPanel : XtraUserControl
     {
         var tr = loc.CurrentLanguage == "tr";
         _lblSpacesCap.Text = loc.GetString("Panel.SpacesSection").ToUpperInvariant();
-        _lblFilesCap.Text = loc.GetString("Panel.FilesSection").ToUpperInvariant();
+        _lblFilesCap.Text = tr ? "DOSYALAR" : "FILES";
         _lblRelationsCap.Text = loc.GetString("Panel.RelationsSection").ToUpperInvariant();
         _lblActivityCap.Text = (tr ? "ETKİNLİK" : "ACTIVITY").ToUpperInvariant();
 

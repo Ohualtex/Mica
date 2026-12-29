@@ -308,7 +308,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
     public void ApplyLocalization(ILocalizationService loc)
     {
         var tr = loc.CurrentLanguage == "tr";
-        _lblTitle.Text = loc.GetString("Ai.PanelTitle");
+        _lblTitle.Text = tr ? "AI Asistanı" : "AI Assistant";
         _txtPrompt.Properties.NullValuePrompt = tr
             ? "Bir şey sor..."
             : "Ask anything...";
@@ -338,11 +338,11 @@ public sealed class ContextAndAiPanel : XtraUserControl
             _ => tr ? "Onaylı DB" : "Scoped DB"
         };
         var itemLabel = !string.IsNullOrWhiteSpace(_activeFilePath) && File.Exists(_activeFilePath)
-            ? $"📄 {Path.GetFileName(_activeFilePath)}"
+            ? Path.GetFileName(_activeFilePath)
             : (_selectedItem is not null && !_selectedItem.IsDeleted
                 ? _selectedItem.Title
                 : (tr ? "Tüm Çalışma Alanı" : "All Workspace"));
-        _lblContextBadge.Text = $"{itemLabel}  ·  🛡 {permText}";
+        _lblContextBadge.Text = $"{itemLabel}  ·  {permText}";
     }
 
     private string BuildConversationHistorySnippet()

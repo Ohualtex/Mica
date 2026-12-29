@@ -865,7 +865,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             (tr ? "Kod / Dosya" : "Code / File", p.Success)
         };
 
-        const int hudW = 162;
+        const int hudW = 170;
         const int hudH = 148;
         var x = Math.Max(14, _canvas.Width - hudW - 18);
         var y = Math.Max(14, _canvas.Height - hudH - 18);
@@ -898,10 +898,11 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         _btnZoomOutRect = new RectangleF(x + 12, ctrlY, 24, 22);
         var pctRect = new Rectangle(x + 38, ctrlY, 44, 22);
         _btnZoomInRect = new RectangleF(x + 84, ctrlY, 24, 22);
-        _btnZoomFitRect = new RectangleF(x + 114, ctrlY, 36, 22);
+        _btnZoomFitRect = new RectangleF(x + 114, ctrlY, 44, 22);
 
+        var fitLabel = _loc?.CurrentLanguage == "tr" ? "Sığdır" : "Fit";
         using var ctrlFont = new Font("Segoe UI Semibold", 8f);
-        foreach (var (btnRect, txt) in new[] { (_btnZoomOutRect, "−"), (_btnZoomInRect, "+"), (_btnZoomFitRect, "Fit") })
+        foreach (var (btnRect, txt) in new[] { (_btnZoomOutRect, "−"), (_btnZoomInRect, "+"), (_btnZoomFitRect, fitLabel) })
         {
             using var bPath = RoundedDrawHelper.CreatePath(btnRect, 5f);
             using var bFill = new SolidBrush(p.Card);

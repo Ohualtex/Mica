@@ -69,7 +69,7 @@ public sealed class SettingsViewControl : XtraUserControl
         Dock = DockStyle.Fill;
 
         var shell = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1 };
-        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 210));
+        shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 228));
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 1));
         shell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         shell.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
@@ -232,7 +232,7 @@ public sealed class SettingsViewControl : XtraUserControl
         };
         _btnSave = new MicaButton
         {
-            Size = new Size(134, 34),
+            Size = new Size(176, 34),
             Kind = MicaButtonKind.Primary,
             CornerRadius = 7,
             Margin = new Padding(0, 0, 12, 0)
@@ -344,7 +344,7 @@ public sealed class SettingsViewControl : XtraUserControl
         _lblModelCap.Text = loc.GetString("Settings.AiModel");
         _lblEndpointCap.Text = loc.GetString("Settings.AiEndpoint");
         _lblKeyCap.Text = loc.GetString("Settings.ApiKey");
-        _lblPermCap.Text = tr ? "AI & CLI Güvenlik Yetki Düzeyi (Sandbox)" : "AI & CLI Security Permission Level (Sandbox)";
+        _lblPermCap.Text = tr ? "AI && CLI Güvenlik Yetki Düzeyi (Sandbox)" : "AI && CLI Security Permission Level (Sandbox)";
         _btnClearKey.Text = loc.GetString("Settings.ClearKey");
         _btnSave.Text = tr ? "Değişiklikleri Kaydet" : "Save Changes";
 
