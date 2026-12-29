@@ -99,7 +99,9 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
     private float _zoom = 1.0f;
     private PointF _pan = new(0, 0);
     private GraphNode? _hoveredNode;
+    private GraphNode? _selectedNode;
     private GraphNode? _draggingNode;
+    private readonly Dictionary<GraphNode, RectangleF> _drawnLabelRects = [];
     private bool _isPanning;
     private bool _hasFittedOnce;
     private Point _lastMouse;
@@ -508,9 +510,9 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             var angle = (2.0 * Math.PI * i) / _nodes.Count;
             var ring = _nodes[i].Kind switch
             {
-                GraphNodeKind.Space => 220f,
-                GraphNodeKind.FileLink => 500f,
-                _ => 360f
+                GraphNodeKind.Space => 300f,
+                GraphNodeKind.FileLink => 740f,
+                _ => 520f
             };
             _nodes[i].X = (float)(Math.Cos(angle) * ring);
             _nodes[i].Y = (float)(Math.Sin(angle) * ring);
@@ -525,7 +527,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             Array.Clear(dispX);
             Array.Clear(dispY);
 
-            // Stronger repulsion to prevent label overlap on full-screen viewports
+            // Stronger repulsion to give every node generous breathing room
             for (var i = 0; i < _nodes.Count; i++)
             {
                 for (var j = i + 1; j < _nodes.Count; j++)
@@ -534,7 +536,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                     var dy = _nodes[i].Y - _nodes[j].Y;
                     var distSq = dx * dx + dy * dy + 0.01f;
                     var dist = MathF.Sqrt(distSq);
-                    var force = 46000f / distSq;
+                    var force = 92000f / distSq;
                     var fx = (dx / dist) * force;
                     var fy = (dy / dist) * force;
                     dispX[i] += fx;
@@ -555,8 +557,8 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                 var dx = _nodes[b].X - _nodes[a].X;
                 var dy = _nodes[b].Y - _nodes[a].Y;
                 var dist = MathF.Sqrt(dx * dx + dy * dy) + 0.01f;
-                var targetDist = edge.From.Kind == GraphNodeKind.Space && edge.To.Kind != GraphNodeKind.Space ? 215f : 265f;
-                var pull = (dist - targetDist) * 0.048f;
+                var targetDist = edge.From.Kind == GraphNodeKind.Space && edge.To.Kind != GraphNodeKind.Space ? 250f : 310f;
+                var pull = (dist - targetDist) * 0.045f;
                 var fx = (dx / dist) * pull;
                 var fy = (dy / dist) * pull;
                 dispX[a] += fx;
@@ -568,16 +570,55 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             // Gentle center gravity
             for (var i = 0; i < _nodes.Count; i++)
             {
-                dispX[i] -= _nodes[i].X * 0.004f;
-                dispY[i] -= _nodes[i].Y * 0.004f;
+                dispX[i] -= _nodes[i].X * 0.003f;
+                dispY[i] -= _nodes[i].Y * 0.003f;
 
                 var mag = MathF.Sqrt(dispX[i] * dispX[i] + dispY[i] * dispY[i]);
                 if (mag > 0.1f)
                 {
-                    var clamped = MathF.Min(mag, 26f);
+                    var clamped = MathF.Min(mag, 32f);
                     _nodes[i].X += (dispX[i] / mag) * clamped;
                     _nodes[i].Y += (dispY[i] / mag) * clamped;
                 }
+            }
+        }
+
+        // Post-layout bounding-box separation so neighboring node labels have room and never stack on top of each other
+        const float minDx = 154f;
+        const float minDy = 56f;
+        for (var pass = 0; pass < 45; pass++)
+        {
+            var moved = false;
+            for (var i = 0; i < _nodes.Count; i++)
+            {
+                for (var j = i + 1; j < _nodes.Count; j++)
+                {
+                    var dx = _nodes[j].X - _nodes[i].X;
+                    var dy = _nodes[j].Y - _nodes[i].Y;
+                    var overlapX = minDx - MathF.Abs(dx);
+                    var overlapY = minDy - MathF.Abs(dy);
+                    if (overlapX > 0f && overlapY > 0f)
+                    {
+                        moved = true;
+                        if (overlapX < overlapY)
+                        {
+                            var push = (overlapX * 0.52f) * (dx >= 0f ? 1f : -1f);
+                            _nodes[i].X -= push;
+                            _nodes[j].X += push;
+                        }
+                        else
+                        {
+                            var push = (overlapY * 0.52f) * (dy >= 0f ? 1f : -1f);
+                            _nodes[i].Y -= push;
+                            _nodes[j].Y += push;
+                        }
+                    }
+                }
+            }
+
+            if (!moved)
+            {
+                break;
             }
         }
     }
@@ -589,15 +630,15 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             return;
         }
 
-        var minX = _nodes.Min(n => n.X - n.Radius - 70f);
-        var maxX = _nodes.Max(n => n.X + n.Radius + 70f);
-        var minY = _nodes.Min(n => n.Y - n.Radius - 30f);
-        var maxY = _nodes.Max(n => n.Y + n.Radius + 40f);
+        var minX = _nodes.Min(n => n.X - n.Radius - 90f);
+        var maxX = _nodes.Max(n => n.X + n.Radius + 90f);
+        var minY = _nodes.Min(n => n.Y - n.Radius - 40f);
+        var maxY = _nodes.Max(n => n.Y + n.Radius + 50f);
 
         var spanX = MathF.Max(120f, maxX - minX);
         var spanY = MathF.Max(120f, maxY - minY);
-        var fitZoom = MathF.Min((_canvas.Width * 0.86f) / spanX, (_canvas.Height * 0.82f) / spanY);
-        _zoom = Math.Clamp(fitZoom, 0.78f, 1.35f);
+        var fitZoom = MathF.Min((_canvas.Width * 0.88f) / spanX, (_canvas.Height * 0.84f) / spanY);
+        _zoom = Math.Clamp(fitZoom, 0.48f, 1.35f);
 
         var midX = (minX + maxX) * 0.5f;
         var midY = (minY + maxY) * 0.5f;
@@ -621,16 +662,35 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
 
     private GraphNode? HitTestNode(Point screenPt)
     {
-        var world = ScreenToWorld(screenPt);
-        for (var i = _nodes.Count - 1; i >= 0; i--)
+        // 1. Screen-space circle hit test with generous minimum hit radius (always selectable even when zoomed out)
+        GraphNode? bestCircle = null;
+        var bestDistSq = float.MaxValue;
+        foreach (var n in _nodes)
         {
-            var n = _nodes[i];
-            var dx = world.X - n.X;
-            var dy = world.Y - n.Y;
-            var hitRadius = n.Radius + 6f;
-            if (dx * dx + dy * dy <= hitRadius * hitRadius)
+            var pt = WorldToScreen(n.X, n.Y);
+            var r = n.Radius * MathF.Sqrt(_zoom);
+            var hitR = MathF.Max(r + 8f, 16f);
+            var dx = screenPt.X - pt.X;
+            var dy = screenPt.Y - pt.Y;
+            var dSq = dx * dx + dy * dy;
+            if (dSq <= hitR * hitR && dSq < bestDistSq)
             {
-                return n;
+                bestDistSq = dSq;
+                bestCircle = n;
+            }
+        }
+
+        if (bestCircle is not null)
+        {
+            return bestCircle;
+        }
+
+        // 2. Fallback: allow clicking directly on any visible node label pill
+        foreach (var (node, rect) in _drawnLabelRects)
+        {
+            if (rect.Contains(screenPt.X, screenPt.Y))
+            {
+                return node;
             }
         }
 
@@ -682,7 +742,9 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             }
         }
 
-        var activeNode = _hoveredNode ?? _nodes.FirstOrDefault(n => n.Kind is GraphNodeKind.Note or GraphNodeKind.Task && n.EntityId == _selectedItemId);
+        var activeNode = _hoveredNode
+            ?? (_selectedNode is not null && _nodes.Contains(_selectedNode) ? _selectedNode : null)
+            ?? _nodes.FirstOrDefault(n => n.Kind is GraphNodeKind.Note or GraphNodeKind.Task && n.EntityId == _selectedItemId);
         var neighborSet = new HashSet<GraphNode>();
         if (activeNode is not null)
         {
@@ -759,8 +821,8 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             }
         }
 
-        // Draw nodes
-        using var nodeFont = new Font("Segoe UI Semibold", 8.75f);
+        // Pass 1: Draw all node circles cleanly
+        var screenPositions = new Dictionary<GraphNode, (PointF Pt, float Radius, bool Dimmed, bool IsSelected)>(_nodes.Count);
         foreach (var node in _nodes)
         {
             var pt = WorldToScreen(node.X, node.Y);
@@ -778,9 +840,9 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             };
 
             var fillColor = Color.FromArgb(dimmed ? 55 : 235, baseColor);
-            var isSelected = node == activeNode || (_selectedItemId.HasValue && node.EntityId == _selectedItemId.Value);
+            var isSelected = node == activeNode || node == _selectedNode || (_selectedItemId.HasValue && node.EntityId == _selectedItemId.Value);
+            screenPositions[node] = (pt, r, dimmed, isSelected);
 
-            // Soft radial glow halo for active/hovered or hub nodes (Obsidian Graph signature)
             if (!dimmed && (isSelected || node.Kind == GraphNodeKind.Space))
             {
                 var haloR = r + (isSelected ? 8f : 4.5f);
@@ -798,25 +860,85 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                 using var ring = new Pen(p.Text, 1.8f);
                 g.DrawEllipse(ring, pt.X - r - 1f, pt.Y - r - 1f, (r + 1f) * 2, (r + 1f) * 2);
             }
+        }
 
-            var textColor = dimmed ? Color.FromArgb(95, p.Muted) : p.Text;
-            var labelRect = new Rectangle((int)(pt.X - 78), (int)(pt.Y + r + 4), 156, 18);
-            var textSize = TextRenderer.MeasureText(node.Label, nodeFont, labelRect.Size, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-            var pillW = Math.Min(156, textSize.Width + 10);
-            var pillRect = new RectangleF(pt.X - pillW * 0.5f, pt.Y + r + 4, pillW, 18);
-            using (var pillBg = new SolidBrush(Color.FromArgb(205, p.Canvas)))
-            using (var pillPath = RoundedDrawHelper.CreatePath(pillRect, 4f))
+        // Pass 2: Draw node labels with priority ordering + screen-space collision avoidance (zero overlapping text!)
+        _drawnLabelRects.Clear();
+        var placedLabels = new List<RectangleF>(_nodes.Count);
+        using var nodeFont = new Font("Segoe UI Semibold", 8.5f);
+
+        var orderedForLabels = _nodes
+            .OrderByDescending(n => n == activeNode ? 4 : neighborSet.Contains(n) ? 3 : n.Kind == GraphNodeKind.Space ? 2 : 1)
+            .ThenByDescending(n => n.Radius)
+            .ToList();
+
+        foreach (var node in orderedForLabels)
+        {
+            var (pt, r, dimmed, isSelected) = screenPositions[node];
+            var mustDraw = node == activeNode || isSelected || (hasFilter && filterMatches.Contains(node));
+            var maxW = mustDraw ? 176 : 136;
+            var measured = TextRenderer.MeasureText(node.Label, nodeFont, new Size(maxW, 18), TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            var pillW = Math.Clamp(measured.Width + 12, 36, maxW);
+            const float pillH = 19f;
+
+            var belowRect = new RectangleF(pt.X - pillW * 0.5f, pt.Y + r + 4f, pillW, pillH);
+            var aboveRect = new RectangleF(pt.X - pillW * 0.5f, pt.Y - r - pillH - 4f, pillW, pillH);
+
+            static bool OverlapsAny(RectangleF candidate, List<RectangleF> existing)
+            {
+                var padded = RectangleF.Inflate(candidate, 3f, 2f);
+                for (var i = 0; i < existing.Count; i++)
+                {
+                    if (padded.IntersectsWith(existing[i]))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+
+            RectangleF? chosen = null;
+            if (!OverlapsAny(belowRect, placedLabels))
+            {
+                chosen = belowRect;
+            }
+            else if (!OverlapsAny(aboveRect, placedLabels))
+            {
+                chosen = aboveRect;
+            }
+            else if (mustDraw)
+            {
+                chosen = belowRect;
+            }
+
+            if (!chosen.HasValue)
+            {
+                continue;
+            }
+
+            var finalRect = chosen.Value;
+            placedLabels.Add(finalRect);
+            _drawnLabelRects[node] = finalRect;
+
+            var textColor = dimmed ? Color.FromArgb(110, p.Muted) : p.Text;
+            using (var pillBg = new SolidBrush(Color.FromArgb(mustDraw ? 242 : 215, p.Canvas)))
+            using (var pillPath = RoundedDrawHelper.CreatePath(finalRect, 5f))
             {
                 g.FillPath(pillBg, pillPath);
+                if (mustDraw)
+                {
+                    using var pillBorder = new Pen(Color.FromArgb(145, p.Accent), 1f);
+                    g.DrawPath(pillBorder, pillPath);
+                }
             }
 
             TextRenderer.DrawText(
                 g,
                 node.Label,
                 nodeFont,
-                labelRect,
+                Rectangle.Round(finalRect),
                 textColor,
-                TextFormatFlags.HorizontalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
         // Draw subtle legend bottom-left
@@ -849,7 +971,18 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         using var titleFont = new Font("Segoe UI Semibold", 9.5f);
         using var subFont = new Font("Segoe UI", 8.25f);
 
-        TextRenderer.DrawText(g, node.Kind.ToString().ToUpperInvariant(), kindFont, new Rectangle(x + 12, y + 8, cardW - 24, 16), p.Accent, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        var tr = _loc?.CurrentLanguage == "tr";
+        var kindLabel = tr
+            ? node.Kind switch
+            {
+                GraphNodeKind.Space => "ALAN",
+                GraphNodeKind.Task => "GÖREV",
+                GraphNodeKind.FileLink => "DOSYA",
+                _ => "NOT"
+            }
+            : node.Kind.ToString().ToUpperInvariant();
+
+        TextRenderer.DrawText(g, kindLabel, kindFont, new Rectangle(x + 12, y + 8, cardW - 24, 16), p.Accent, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         TextRenderer.DrawText(g, node.Label, titleFont, new Rectangle(x + 12, y + 25, cardW - 24, 20), p.Text, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         TextRenderer.DrawText(g, node.Subtitle, subFont, new Rectangle(x + 12, y + 46, cardW - 24, 18), p.Muted, TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
@@ -947,13 +1080,15 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         _lastMouse = e.Location;
         _draggingNode = HitTestNode(e.Location);
         _isPanning = _draggingNode is null;
+        _selectedNode = _draggingNode;
 
         if (_draggingNode is not null && _draggingNode.Kind is GraphNodeKind.Note or GraphNodeKind.Task)
         {
             _selectedItemId = _draggingNode.EntityId;
             ItemSelected?.Invoke(this, _draggingNode.EntityId);
-            _canvas.Invalidate();
         }
+
+        _canvas.Invalidate();
     }
 
     private void OnCanvasMouseMove(object? sender, MouseEventArgs e)
