@@ -254,7 +254,7 @@ public sealed class MainForm : XtraForm
 
         _btnViewEditor = new MicaActivityButton { Dock = DockStyle.Bottom, Glyph = MicaGlyph.ViewEditor, IsActive = true };
         _btnSideCodebase = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.CodeRepo };
-        _btnSideContext = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.WikiLink };
+        _btnSideContext = new MicaActivityButton { Dock = DockStyle.Top, Glyph = MicaGlyph.ContextActivity };
         _btnViewGrid = new MicaActivityButton { Dock = DockStyle.Bottom, Glyph = MicaGlyph.ViewTable };
         _btnViewBoard = new MicaActivityButton { Dock = DockStyle.Bottom, Glyph = MicaGlyph.ViewBoard };
         _btnViewGraph = new MicaActivityButton { Dock = DockStyle.Bottom, Glyph = MicaGlyph.ViewGraph };

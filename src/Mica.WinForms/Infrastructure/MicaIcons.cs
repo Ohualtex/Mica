@@ -36,7 +36,8 @@ public enum MicaGlyph
     Backlink,
     CodeSymbol,
     MoreActions,
-    SendPlane
+    SendPlane,
+    ContextActivity
 }
 
 /// <summary>
@@ -328,6 +329,18 @@ public static class MicaIcons
                 // Clean Lucide/VS Code paper-plane send icon
                 g.DrawPolygon(pen, [new PointF(20.5f, 3.5f), new PointF(13.5f, 20.5f), new PointF(10.5f, 13.5f), new PointF(3.5f, 10.5f)]);
                 g.DrawLine(pen, 20.5f, 3.5f, 10.5f, 13.5f);
+                break;
+
+            case MicaGlyph.ContextActivity:
+                // Clean Lucide pulse/activity wave icon for Context & Activity sidebar
+                g.DrawLines(pen, [
+                    new PointF(2.8f, 12f),
+                    new PointF(6.6f, 12f),
+                    new PointF(9.5f, 4.8f),
+                    new PointF(14.5f, 19.2f),
+                    new PointF(17.4f, 12f),
+                    new PointF(21.2f, 12f)
+                ]);
                 break;
         }
 
