@@ -48,21 +48,39 @@ jobs:
       - name: Run unit and SQLite integration tests
         run: dotnet test Mica.sln -c Release --no-build --verbosity normal
 
-      - name: Publish Mica.WinForms (win-x64 self-contained)
-        run: dotnet publish src/Mica.WinForms/Mica.WinForms.csproj -c Release -r win-x64 --self-contained true -o publish/win-x64
-
-      - name: Create release archive, Windows installer and checksums
+      - name: Resolve package version
         shell: pwsh
         run: |
           $rawTag = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}" } else { "${{ inputs.version_label }}" }
           if ([string]::IsNullOrWhiteSpace($rawTag)) { $rawTag = "preview" }
           $cleanVer = $rawTag.TrimStart('v')
-          if ($cleanVer -eq "preview") { $cleanVer = "0.0.0-preview" }
+          if ($cleanVer -eq "preview" -or $cleanVer -notmatch '^\d+\.\d+\.\d+') { $cleanVer = "0.0.0-preview" }
+          "VERSION_TAG=$rawTag" | Out-File -FilePath $env:GITHUB_ENV -Append
+          "CLEAN_VER=$cleanVer" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Publish Mica.Cli (win-x64 self-contained)
+        run: dotnet publish src/Mica.Cli/Mica.Cli.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ env.CLEAN_VER }} -o publish/win-x64
+
+      - name: Publish Mica.WinForms (win-x64 self-contained)
+        run: dotnet publish src/Mica.WinForms/Mica.WinForms.csproj -c Release -r win-x64 --self-contained true -p:Version=${{ env.CLEAN_VER }} -o publish/win-x64
+
+      - name: Create release archive, Windows installer and checksums
+        shell: pwsh
+        run: |
+          $rawTag = $env:VERSION_TAG
+          $cleanVer = $env:CLEAN_VER
+
+          if (-not (Test-Path "publish/win-x64/Mica.WinForms.exe")) { throw "Missing Mica.WinForms.exe in publish output" }
+          if (-not (Test-Path "publish/win-x64/mica.exe")) { throw "Missing mica.exe in publish output" }
 
           New-Item -ItemType Directory -Path "artifacts" -Force | Out-Null
           $zipName = "Mica-$rawTag-win-x64.zip"
           $zipPath = Join-Path "artifacts" $zipName
-          Compress-Archive -Path "publish/win-x64/*" -DestinationPath $zipPath -Force
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $srcFull = (Resolve-Path "publish/win-x64").Path
+          $zipFull = Join-Path (Resolve-Path "artifacts").Path $zipName
+          if (Test-Path $zipFull) { Remove-Item -Force $zipFull }
+          [System.IO.Compression.ZipFile]::CreateFromDirectory($srcFull, $zipFull, [System.IO.Compression.CompressionLevel]::Optimal, $false)
 
           $iscc = Get-Command iscc -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source -First 1
           if (-not $iscc) {
@@ -75,11 +93,12 @@ jobs:
           }
 
           & $iscc "/DAppVersion=$cleanVer" "installer\MicaSetup.iss"
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with exit code $LASTEXITCODE" }
           $setupName = "Mica-v$cleanVer-Setup.exe"
           $setupPath = Join-Path "artifacts" $setupName
 
           $hashes = @()
-          foreach ($file in @($zipPath, $setupPath)) {
+          foreach ($file in @($setupPath, $zipPath)) {
             if (Test-Path $file) {
               $hash = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
               $hashes += "$hash  $(Split-Path -Leaf $file)"
@@ -87,7 +106,6 @@ jobs:
           }
           Set-Content -Path "artifacts/SHA256SUMS.txt" -Value ($hashes -join "`n")
 
-          "VERSION_TAG=$rawTag" | Out-File -FilePath $env:GITHUB_ENV -Append
           "ZIP_PATH=$zipPath" | Out-File -FilePath $env:GITHUB_ENV -Append
           "SETUP_PATH=$setupPath" | Out-File -FilePath $env:GITHUB_ENV -Append
 
@@ -107,7 +125,15 @@ jobs:
           $isPre = $tag.StartsWith("v0.") -or $tag.Contains("-")
           $assets = @($env:ZIP_PATH, "artifacts/SHA256SUMS.txt")
           if (Test-Path $env:SETUP_PATH) { $assets = @($env:SETUP_PATH) + $assets }
-          if ($isPre) {
+
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = 'Stop'
+
+          if ($releaseExists) {
+            gh release upload $tag @assets --clobber
+          } elseif ($isPre) {
             gh release create $tag @assets --title $tag --generate-notes --prerelease
           } else {
             gh release create $tag @assets --title $tag --generate-notes
