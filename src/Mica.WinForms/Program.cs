@@ -11,6 +11,7 @@ internal static class Program
         ApplicationConfiguration.Initialize();
         WindowsFormsSettings.LoadApplicationSettings();
         WindowsFormsSettings.ScrollUIMode = ScrollUIMode.Fluent;
+        WindowsFormsSettings.ShowTouchScrollBarOnMouseMove = true;
 
         Application.ThreadException += (_, args) =>
         {

@@ -30,7 +30,7 @@ public sealed class SettingsViewControl : XtraUserControl
     private readonly WorkspaceShellContext _context;
     private readonly Panel _navPane;
     private readonly Panel _navDivider;
-    private readonly Panel _contentScroll;
+    private readonly XtraScrollableControl _contentScroll;
     private readonly LabelControl _lblSettingsTitle;
     private readonly MicaButton _btnNavAppearance;
     private readonly MicaButton _btnNavAi;
@@ -121,7 +121,7 @@ public sealed class SettingsViewControl : XtraUserControl
         _navDivider = new Panel { Dock = DockStyle.Fill };
 
         // Right Scrollable Settings Canvas
-        _contentScroll = new Panel { Dock = DockStyle.Fill, Padding = new Padding(44, 30, 44, 28), AutoScroll = true };
+        _contentScroll = new XtraScrollableControl { Dock = DockStyle.Fill, Padding = new Padding(44, 30, 44, 28), AutoScroll = true };
         var contentColumn = new Panel { Dock = DockStyle.Top, AutoSize = true, MaximumSize = new Size(640, 0), Width = 620 };
 
         // --- Appearance & Language Page ---

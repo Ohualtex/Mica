@@ -35,7 +35,8 @@ public enum MicaGlyph
     WikiLink,
     Backlink,
     CodeSymbol,
-    MoreActions
+    MoreActions,
+    SendPlane
 }
 
 /// <summary>
@@ -321,6 +322,12 @@ public static class MicaIcons
                 g.FillEllipse(fillBrush, 4.5f, 10.5f, 3f, 3f);
                 g.FillEllipse(fillBrush, 10.5f, 10.5f, 3f, 3f);
                 g.FillEllipse(fillBrush, 16.5f, 10.5f, 3f, 3f);
+                break;
+
+            case MicaGlyph.SendPlane:
+                // Clean Lucide/VS Code paper-plane send icon
+                g.DrawPolygon(pen, [new PointF(20.5f, 3.5f), new PointF(13.5f, 20.5f), new PointF(10.5f, 13.5f), new PointF(3.5f, 10.5f)]);
+                g.DrawLine(pen, 20.5f, 3.5f, 10.5f, 13.5f);
                 break;
         }
 

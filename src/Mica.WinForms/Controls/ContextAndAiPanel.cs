@@ -38,8 +38,8 @@ public sealed class ContextAndAiPanel : XtraUserControl
     private readonly MicaIconButton _btnAnalyzeCode;
     private readonly MicaIconButton _btnClearChat;
 
-    // Scrollable conversation stream
-    private readonly Panel _chatScroll;
+    // Scrollable conversation stream (DevExpress XtraScrollableControl for thin Fluent scrollbars)
+    private readonly XtraScrollableControl _chatScroll;
     private readonly FlowLayoutPanel _chatStack;
     private readonly List<ChatMessage> _messages = [];
     private bool _isThinking;
@@ -100,8 +100,8 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _headerBar.Controls.Add(_lblTitle);
         _headerBar.Controls.Add(quickIcons);
 
-        // --- Scrollable Chat Stream ---
-        _chatScroll = new Panel
+        // --- Scrollable Chat Stream (thin DevExpress Fluent scrollbar) ---
+        _chatScroll = new XtraScrollableControl
         {
             Dock = DockStyle.Fill,
             AutoScroll = true,
@@ -167,9 +167,9 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _cardSuggestedTags.Controls.Add(_lblSuggestedTagsCap);
         _tagsDrawerHost.Controls.Add(_cardSuggestedTags);
 
-        // --- Bottom Modern Chat Composer ---
+        // --- Bottom Modern Chat Composer (auto-grows upward to max height, then scrolls) ---
         _composerDivider = new Panel { Dock = DockStyle.Bottom, Height = 1 };
-        _composerHost = new Panel { Dock = DockStyle.Bottom, Height = 104, Padding = new Padding(10, 7, 10, 10) };
+        _composerHost = new Panel { Dock = DockStyle.Bottom, Height = 76, Padding = new Padding(10, 7, 10, 10) };
 
         _lblContextBadge = new LabelControl
         {
@@ -183,9 +183,11 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _lblContextBadge.Appearance.Options.UseTextOptions = true;
 
         _txtPrompt = new MemoEdit { Dock = DockStyle.Fill };
-        _txtPrompt.Properties.ScrollBars = ScrollBars.Vertical;
+        _txtPrompt.Properties.ScrollBars = ScrollBars.None;
         _txtPrompt.Properties.WordWrap = true;
         _txtPrompt.Properties.AcceptsReturn = true;
+        _txtPrompt.TextChanged += (_, _) => AdjustPromptHeight();
+        _txtPrompt.SizeChanged += (_, _) => AdjustPromptHeight();
         _txtPrompt.KeyDown += async (_, e) =>
         {
             if (e.KeyCode == Keys.Enter && !e.Shift)
@@ -195,16 +197,16 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 await AskWorkspaceAsync();
             }
         };
-        _promptBox = new MicaRoundedBox(_txtPrompt, 8, new Padding(8, 6, 4, 6)) { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 6, 0) };
+        _promptBox = new MicaRoundedBox(_txtPrompt, 8, new Padding(10, 8, 6, 6)) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 6, 0) };
 
         _btnSend = new MicaIconButton
         {
-            Size = new Size(34, 34),
-            Glyph = MicaGlyph.SparkleAi,
+            Size = new Size(36, 36),
+            Glyph = MicaGlyph.SendPlane,
             IconSize = 16,
             IsActive = true,
             Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
-            Margin = new Padding(0, 0, 0, 2)
+            Margin = new Padding(0)
         };
         _btnSend.Click += async (_, _) => await AskWorkspaceAsync();
 
@@ -213,10 +215,10 @@ public sealed class ContextAndAiPanel : XtraUserControl
             Dock = DockStyle.Fill,
             ColumnCount = 2,
             RowCount = 1,
-            Padding = new Padding(0, 4, 0, 0)
+            Padding = new Padding(0, 5, 0, 0)
         };
         inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-        inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40f));
+        inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 36f));
         inputRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
         inputRow.Controls.Add(_promptBox, 0, 0);
         inputRow.Controls.Add(_btnSend, 1, 0);
@@ -307,8 +309,8 @@ public sealed class ContextAndAiPanel : XtraUserControl
         var tr = loc.CurrentLanguage == "tr";
         _lblTitle.Text = loc.GetString("Ai.PanelTitle");
         _txtPrompt.Properties.NullValuePrompt = tr
-            ? "Çalışma alanına sor... (Enter: Gönder, Shift+Enter: Yeni satır)"
-            : "Ask your workspace... (Enter: Send, Shift+Enter: New line)";
+            ? "Bir şey sor..."
+            : "Ask anything...";
         _lblSuggestedTagsCap.Text = tr ? "ÖNERİLEN ETİKETLER" : "SUGGESTED TAGS";
         _btnApplyTags.Text = tr ? "Seçilenleri Uygula" : "Apply Selected";
         _btnDismissTags.Text = tr ? "Kapat" : "Dismiss";
@@ -751,38 +753,43 @@ public sealed class ContextAndAiPanel : XtraUserControl
         stack.Controls.Add(title);
         stack.Controls.Add(subtitle);
 
-        var starters = tr
-            ? new (string Label, Func<Task> Action)[]
-            {
-                ("Aktif notu özetle", () => RunAiTaskAsync(AiTaskKind.Summarize)),
-                ("Bu not için etiket öner", () => RunAiTaskAsync(AiTaskKind.SuggestMetadata)),
-                ("Çalışma alanındaki görevleri özetle", () => AskWorkspaceAsync("Çalışma alanındaki mevcut görevleri ve önceliklerini kısa maddelerle özetle."))
-            }
-            : new (string Label, Func<Task> Action)[]
-            {
-                ("Summarize active note", () => RunAiTaskAsync(AiTaskKind.Summarize)),
-                ("Suggest tags for this note", () => RunAiTaskAsync(AiTaskKind.SuggestMetadata)),
-                ("Summarize workspace tasks", () => AskWorkspaceAsync("Summarize all open tasks and priorities in my workspace."))
-            };
-
-        foreach (var (label, act) in starters)
-        {
-            var btn = new MicaButton
-            {
-                Text = label,
-                Size = new Size(cardW - 26, 30),
-                Kind = MicaButtonKind.Secondary,
-                CornerRadius = 7,
-                Font = new Font("Segoe UI", 8.25f),
-                Margin = new Padding(0, 0, 0, 6)
-            };
-            btn.ApplyTheme(p);
-            btn.Click += async (_, _) => await act();
-            stack.Controls.Add(btn);
-        }
-
         card.Controls.Add(stack);
         return card;
+    }
+
+    private void AdjustPromptHeight()
+    {
+        const int minBoxHeight = 36;
+        const int maxBoxHeight = 116;
+        const int chromePadding = 40; // top/bottom padding + context badge + spacing
+
+        var text = _txtPrompt.Text ?? string.Empty;
+        var availWidth = Math.Max(140, _txtPrompt.ClientSize.Width - 8);
+        var measured = string.IsNullOrEmpty(text)
+            ? new Size(availWidth, 18)
+            : TextRenderer.MeasureText(
+                text + " ",
+                _txtPrompt.Font,
+                new Size(availWidth, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+
+        var desiredBox = Math.Clamp(measured.Height + 16, minBoxHeight, maxBoxHeight);
+        var needsScroll = (measured.Height + 16) > maxBoxHeight;
+        var targetScroll = needsScroll ? ScrollBars.Vertical : ScrollBars.None;
+        if (_txtPrompt.Properties.ScrollBars != targetScroll)
+        {
+            _txtPrompt.Properties.ScrollBars = targetScroll;
+            if (needsScroll && _txtPrompt.MaskBox is Control mb && mb.IsHandleCreated)
+            {
+                MicaWindowChrome.ApplyScrollbarTheme(mb, _context.Theme.Current.IsDark);
+            }
+        }
+
+        var desiredHostHeight = desiredBox + chromePadding;
+        if (_composerHost.Height != desiredHostHeight)
+        {
+            _composerHost.Height = desiredHostHeight;
+        }
     }
 
     private Control BuildMessageCard(ChatMessage msg, MicaPalette p, bool tr, int cardW)
