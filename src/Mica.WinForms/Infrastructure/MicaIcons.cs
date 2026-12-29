@@ -250,7 +250,6 @@ public static class MicaIcons
 
             case MicaGlyph.CodeRepo:
                 DrawFolderOutline(g, pen);
-                g.DrawLine(pen, 13f, 11.5f, 11f, 16.5f);
                 break;
 
             case MicaGlyph.FileCode:

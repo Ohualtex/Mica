@@ -260,13 +260,13 @@ public sealed class MainForm : XtraForm
         _btnSettings.Click += async (_, _) => await OpenSettingsAsync();
 
         // DockStyle.Top controls stack in reverse add order
-        _activityBar.Controls.Add(_btnActivitySearch);
         _activityBar.Controls.Add(_btnViewGraph);
         _activityBar.Controls.Add(_btnViewBoard);
         _activityBar.Controls.Add(_btnViewGrid);
         _activityBar.Controls.Add(_btnSideContext);
         _activityBar.Controls.Add(_btnSideCodebase);
         _activityBar.Controls.Add(_btnViewEditor);
+        _activityBar.Controls.Add(_btnActivitySearch);
         _activityBar.Controls.Add(_btnSettings);
 
         // --- 24px Bottom VS Code Status Bar ---
