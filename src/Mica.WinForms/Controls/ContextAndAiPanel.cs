@@ -639,26 +639,20 @@ public sealed class ContextAndAiPanel : XtraUserControl
         }
     }
 
+    private int _lastCardWidth;
+
     private int GetCardWidth() => Math.Max(220, _chatScroll.ClientSize.Width - 26);
 
     private void ResizeChatCards()
     {
         var cardW = GetCardWidth();
-        _chatStack.SuspendLayout();
-        try
+        if (Math.Abs(cardW - _lastCardWidth) < 4)
         {
-            foreach (Control ctrl in _chatStack.Controls)
-            {
-                if (ctrl.Width != cardW)
-                {
-                    ctrl.Width = cardW;
-                }
-            }
+            return;
         }
-        finally
-        {
-            _chatStack.ResumeLayout(true);
-        }
+
+        _lastCardWidth = cardW;
+        RebuildChatVisuals();
     }
 
     private void RebuildChatVisuals()

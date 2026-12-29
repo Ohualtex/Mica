@@ -43,6 +43,7 @@ public sealed class EmptyStateControl : XtraUserControl
             ColumnCount = 1,
             RowCount = 6
         };
+        container.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
         container.RowStyles.Add(new RowStyle(SizeType.Percent, 26f));
         container.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         container.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -60,22 +61,32 @@ public sealed class EmptyStateControl : XtraUserControl
 
         _lblHeadline = new LabelControl
         {
-            AutoSizeMode = LabelAutoSizeMode.Vertical,
+            AutoSizeMode = LabelAutoSizeMode.None,
             Dock = DockStyle.Fill,
+            Height = 44,
             Text = "This is your space."
         };
         _lblHeadline.Appearance.Font = new Font("Segoe UI Semibold", 21f);
         _lblHeadline.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
+        _lblHeadline.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
+        _lblHeadline.Appearance.TextOptions.WordWrap = DevExpress.Utils.WordWrap.Wrap;
+        _lblHeadline.Appearance.Options.UseFont = true;
+        _lblHeadline.Appearance.Options.UseTextOptions = true;
 
         _lblSubtitle = new LabelControl
         {
-            AutoSizeMode = LabelAutoSizeMode.Vertical,
+            AutoSizeMode = LabelAutoSizeMode.None,
             Dock = DockStyle.Fill,
-            Padding = new Padding(24, 8, 24, 26),
+            Height = 56,
+            Padding = new Padding(24, 4, 24, 18),
             Text = "Start simply with a note or link an existing file without copying it."
         };
         _lblSubtitle.Appearance.Font = new Font("Segoe UI", 10.5f);
         _lblSubtitle.Appearance.TextOptions.HAlignment = DevExpress.Utils.HorzAlignment.Center;
+        _lblSubtitle.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Top;
+        _lblSubtitle.Appearance.TextOptions.WordWrap = DevExpress.Utils.WordWrap.Wrap;
+        _lblSubtitle.Appearance.Options.UseFont = true;
+        _lblSubtitle.Appearance.Options.UseTextOptions = true;
 
         var pillStack = new FlowLayoutPanel
         {
