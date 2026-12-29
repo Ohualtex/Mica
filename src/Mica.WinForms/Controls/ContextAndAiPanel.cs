@@ -4,6 +4,7 @@ using DevExpress.XtraEditors.Controls;
 using Mica.Domain.Contracts;
 using Mica.Domain.Entities;
 using Mica.Domain.Enums;
+using Mica.Services.Security;
 using Mica.WinForms.Infrastructure;
 
 namespace Mica.WinForms.Controls;
@@ -31,8 +32,10 @@ public sealed class ContextAndAiPanel : XtraUserControl
     private readonly Panel _headerDivider;
     private readonly LabelControl _lblTitle;
     private readonly MicaIconButton _btnSummarize;
+    private readonly MicaIconButton _btnRewrite;
+    private readonly MicaIconButton _btnExtractTasks;
     private readonly MicaIconButton _btnSuggestTags;
-    private readonly MicaIconButton _btnDevPlan;
+    private readonly MicaIconButton _btnAnalyzeCode;
     private readonly MicaIconButton _btnClearChat;
 
     // Scrollable conversation stream
@@ -41,13 +44,15 @@ public sealed class ContextAndAiPanel : XtraUserControl
     private readonly List<ChatMessage> _messages = [];
     private bool _isThinking;
 
-    // Auto-collapsing suggested tags drawer (only visible when AI returns tags)
+    // Auto-collapsing suggested tags & Kanban tasks drawer (only visible when AI returns suggestions)
     private readonly Panel _tagsDrawerHost;
     private readonly MicaCardPanel _cardSuggestedTags;
     private readonly LabelControl _lblSuggestedTagsCap;
     private readonly CheckedListBoxControl _chkSuggestedTags;
     private readonly MicaButton _btnApplyTags;
     private readonly MicaButton _btnDismissTags;
+    private List<AiSuggestedTask> _pendingTasks = [];
+    private bool _drawerShowsTasks;
 
     // Bottom multi-line chat composer
     private readonly Panel _composerDivider;
@@ -59,6 +64,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
     private WorkspaceItem? _selectedItem;
     private Guid? _activeSpaceId;
+    private string? _activeFilePath;
 
     public ContextAndAiPanel(WorkspaceShellContext context)
     {
@@ -77,15 +83,19 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
         var quickIcons = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false };
         _btnSummarize = CreateHeaderIcon(MicaGlyph.SparkleAi);
+        _btnRewrite = CreateHeaderIcon(MicaGlyph.NewNote);
+        _btnExtractTasks = CreateHeaderIcon(MicaGlyph.ViewBoard);
         _btnSuggestTags = CreateHeaderIcon(MicaGlyph.WikiLink);
-        _btnDevPlan = CreateHeaderIcon(MicaGlyph.CodeRepo);
+        _btnAnalyzeCode = CreateHeaderIcon(MicaGlyph.CodeRepo);
         _btnClearChat = CreateHeaderIcon(MicaGlyph.Trash);
 
         _btnSummarize.Click += async (_, _) => await RunAiTaskAsync(AiTaskKind.Summarize);
+        _btnRewrite.Click += async (_, _) => await RunAiTaskAsync(AiTaskKind.Rewrite);
+        _btnExtractTasks.Click += async (_, _) => await RunAiTaskAsync(AiTaskKind.ExtractTasks);
         _btnSuggestTags.Click += async (_, _) => await RunAiTaskAsync(AiTaskKind.SuggestMetadata);
-        _btnDevPlan.Click += async (_, _) => await RunDevPlanAiAsync();
+        _btnAnalyzeCode.Click += async (_, _) => await RunCodeOrPlanAiAsync();
         _btnClearChat.Click += (_, _) => ClearConversation();
-        quickIcons.Controls.AddRange([_btnSummarize, _btnSuggestTags, _btnDevPlan, _btnClearChat]);
+        quickIcons.Controls.AddRange([_btnSummarize, _btnRewrite, _btnExtractTasks, _btnSuggestTags, _btnAnalyzeCode, _btnClearChat]);
 
         _headerBar.Controls.Add(_lblTitle);
         _headerBar.Controls.Add(quickIcons);
@@ -131,7 +141,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
             Font = new Font("Segoe UI Semibold", 8f),
             Enabled = false
         };
-        _btnApplyTags.Click += async (_, _) => await ApplySelectedTagsAsync();
+        _btnApplyTags.Click += async (_, _) => await ApplyDrawerSelectionsAsync();
 
         _btnDismissTags = new MicaButton
         {
@@ -229,6 +239,13 @@ public sealed class ContextAndAiPanel : XtraUserControl
 
     public event EventHandler? WorkspaceMutated;
     public event EventHandler<string>? InsertIntoNoteRequested;
+    public event EventHandler<(string Title, string Content)>? CreateNoteFromAiRequested;
+
+    public void SetActiveFilePath(string? filePath)
+    {
+        _activeFilePath = filePath;
+        UpdateContextBadge();
+    }
 
     public void ApplyTheme(MicaThemeManager theme)
     {
@@ -251,8 +268,10 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _lblSuggestedTagsCap.Appearance.Options.UseForeColor = true;
 
         _btnSummarize.ApplyTheme(p);
+        _btnRewrite.ApplyTheme(p);
+        _btnExtractTasks.ApplyTheme(p);
         _btnSuggestTags.ApplyTheme(p);
-        _btnDevPlan.ApplyTheme(p);
+        _btnAnalyzeCode.ApplyTheme(p);
         _btnClearChat.ApplyTheme(p);
         _btnSend.ApplyTheme(p);
         _btnApplyTags.ApplyTheme(p);
@@ -276,6 +295,8 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _activeSpaceId = activeSpaceId;
         var hasItem = selectedItem is not null && !selectedItem.IsDeleted;
         _btnSummarize.Enabled = hasItem && !_isThinking;
+        _btnRewrite.Enabled = hasItem && !_isThinking;
+        _btnExtractTasks.Enabled = hasItem && !_isThinking;
         _btnSuggestTags.Enabled = hasItem && !_isThinking;
         UpdateContextBadge();
         return Task.CompletedTask;
@@ -293,8 +314,10 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _btnDismissTags.Text = tr ? "Kapat" : "Dismiss";
 
         _toolTip.SetToolTip(_btnSummarize, tr ? "Aktif Notu Özetle" : "Summarize Current Note");
+        _toolTip.SetToolTip(_btnRewrite, tr ? "Aktif Notu İyileştir / Yeniden Yaz" : "Rewrite & Polish Active Note");
+        _toolTip.SetToolTip(_btnExtractTasks, tr ? "Notlardan Kanban Görevi Çıkar" : "Extract Kanban Tasks from Note");
         _toolTip.SetToolTip(_btnSuggestTags, tr ? "Etiket ve Bağlantı Öner" : "Suggest Tags & Links");
-        _toolTip.SetToolTip(_btnDevPlan, tr ? "Geliştirme Planı Oluştur" : "Generate Developer Plan");
+        _toolTip.SetToolTip(_btnAnalyzeCode, tr ? "Açık Kodu Analiz Et / Geliştirme Planı" : "Analyze Open Code / Dev Plan");
         _toolTip.SetToolTip(_btnClearChat, tr ? "Sohbeti Temizle" : "Clear Chat");
         _toolTip.SetToolTip(_btnSend, tr ? "Gönder (Enter)" : "Send (Enter)");
 
@@ -305,40 +328,71 @@ public sealed class ContextAndAiPanel : XtraUserControl
     private void UpdateContextBadge()
     {
         var tr = _context.Localization.CurrentLanguage == "tr";
-        var model = string.IsNullOrWhiteSpace(_context.Preferences.AiModel) ? "gemini-3.5-flash-lite" : _context.Preferences.AiModel;
-        var itemLabel = _selectedItem is not null && !_selectedItem.IsDeleted
-            ? _selectedItem.Title
-            : (tr ? "Tüm Çalışma Alanı" : "All Workspace");
-        _lblContextBadge.Text = tr
-            ? $"Bağlam: {itemLabel}  ·  {model}"
-            : $"Context: {itemLabel}  ·  {model}";
+        var permText = _context.Preferences.PermissionLevel switch
+        {
+            WorkspacePermissionLevel.ReadOnly => tr ? "Salt Okunur" : "Read-Only",
+            WorkspacePermissionLevel.SandboxExport => tr ? "Sandbox" : "Sandbox",
+            _ => tr ? "Onaylı DB" : "Scoped DB"
+        };
+        var itemLabel = !string.IsNullOrWhiteSpace(_activeFilePath) && File.Exists(_activeFilePath)
+            ? $"📄 {Path.GetFileName(_activeFilePath)}"
+            : (_selectedItem is not null && !_selectedItem.IsDeleted
+                ? _selectedItem.Title
+                : (tr ? "Tüm Çalışma Alanı" : "All Workspace"));
+        _lblContextBadge.Text = $"{itemLabel}  ·  🛡 {permText}";
     }
 
-    private void ClearConversation()
+    private string BuildConversationHistorySnippet()
     {
-        _messages.Clear();
-        _chkSuggestedTags.Items.Clear();
-        _tagsDrawerHost.Visible = false;
-        RebuildChatVisuals();
+        if (_messages.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var recent = _messages.Where(m => m.Role != ChatRole.Error).TakeLast(8);
+        return string.Join(Environment.NewLine, recent.Select(m =>
+            $"{(m.Role == ChatRole.User ? "User" : "Assistant")}: {(m.Text.Length > 600 ? m.Text[..600] + "..." : m.Text)}"));
     }
 
-    private async Task RunDevPlanAiAsync()
+    private async Task RunCodeOrPlanAiAsync()
     {
         var tr = _context.Localization.CurrentLanguage == "tr";
-        var displayPrompt = tr ? "Çalışma alanı ve kod tabanı için geliştirme planı oluştur." : "Generate a developer action plan for the current workspace.";
-        var prompt = tr
+        if (!string.IsNullOrWhiteSpace(_activeFilePath) && File.Exists(_activeFilePath))
+        {
+            var fileName = Path.GetFileName(_activeFilePath);
+            var displayPrompt = tr ? $"\"{fileName}\" kod dosyasını OOP, hata ve iyileştirme açısından analiz et." : $"Analyze \"{fileName}\" for OOP design, bugs, and improvements.";
+            AppendMessage(ChatRole.User, displayPrompt);
+            await ExecuteAiBusyAsync(async () =>
+            {
+                var response = await _context.AiService.AnalyzeCodeFileAsync(
+                    _context.Preferences.AiProvider,
+                    _activeFilePath,
+                    displayPrompt,
+                    _context.Preferences.AiModel,
+                    _context.Preferences.AiCustomEndpoint);
+
+                AppendAssistantResponse(response);
+            });
+            return;
+        }
+
+        var planDisplay = tr ? "Çalışma alanı ve kod tabanı için geliştirme planı oluştur." : "Generate a developer action plan for the current workspace.";
+        var planPrompt = tr
             ? "Mevcut çalışma alanı notlarını, görevlerini, ilişkilerini ve bağlı kod tabanını analiz et. Somut sonraki adımlar içeren Türkçe bir geliştirme planı oluştur."
             : "Analyze the current workspace items, relations, and linked codebase. Propose a structured developer action plan with concrete next tasks.";
 
-        AppendMessage(ChatRole.User, displayPrompt);
+        AppendMessage(ChatRole.User, planDisplay);
         await ExecuteAiBusyAsync(async () =>
         {
             var response = await _context.AiService.AskWorkspaceAsync(
                 _context.Preferences.AiProvider,
-                prompt,
+                planPrompt,
                 _activeSpaceId,
                 _context.Preferences.AiModel,
-                _context.Preferences.AiCustomEndpoint);
+                _context.Preferences.AiCustomEndpoint,
+                activeItemId: _selectedItem?.Id,
+                activeCodeFilePath: _activeFilePath,
+                conversationHistory: BuildConversationHistorySnippet());
 
             AppendAssistantResponse(response);
         });
@@ -352,13 +406,21 @@ public sealed class ContextAndAiPanel : XtraUserControl
         }
 
         var tr = _context.Localization.CurrentLanguage == "tr";
-        var displayPrompt = taskKind == AiTaskKind.Summarize
-            ? (tr ? $"\"{_selectedItem.Title}\" notunu özetle." : $"Summarize \"{_selectedItem.Title}\".")
-            : (tr ? $"\"{_selectedItem.Title}\" için etiket ve bağlantı öner." : $"Suggest tags and links for \"{_selectedItem.Title}\".");
-
-        var prompt = taskKind == AiTaskKind.Summarize
-            ? (tr ? "Bu çalışma alanı notunu açık, özlü ve Türkçe olarak özetle." : "Summarize this workspace item clearly and concisely.")
-            : (tr ? "Bu not için kısa, alakalı Türkçe etiketler ve ilişkili kavramlar öner." : "Suggest concise tags and related concepts for this item.");
+        var (displayPrompt, prompt) = taskKind switch
+        {
+            AiTaskKind.Summarize => (
+                tr ? $"\"{_selectedItem.Title}\" notunu özetle." : $"Summarize \"{_selectedItem.Title}\".",
+                tr ? "Bu çalışma alanı notunu açık, özlü ve Türkçe olarak özetle." : "Summarize this workspace item clearly and concisely."),
+            AiTaskKind.Rewrite => (
+                tr ? $"\"{_selectedItem.Title}\" notunu iyileştir ve yeniden düzenle." : $"Rewrite and polish \"{_selectedItem.Title}\".",
+                tr ? "Bu notun dilini, başlık yapısını ve Markdown düzenini profesyonel hale getir; tüm teknik bilgileri ve [[Wiki-Link]] bağlantılarını koru." : "Improve the clarity, structure, and Markdown formatting of this note while keeping all facts and [[Wiki-Link]] references."),
+            AiTaskKind.ExtractTasks => (
+                tr ? $"\"{_selectedItem.Title}\" notundan Kanban görevleri çıkar." : $"Extract Kanban tasks from \"{_selectedItem.Title}\".",
+                tr ? "Bu nottan uygulanabilir, somut Kanban görevleri çıkar (başlık, öncelik, açıklama)." : "Extract actionable Kanban tasks with title, priority, and description from this note."),
+            _ => (
+                tr ? $"\"{_selectedItem.Title}\" için etiket ve bağlantı öner." : $"Suggest tags and links for \"{_selectedItem.Title}\".",
+                tr ? "Bu not için kısa, alakalı Türkçe etiketler ve ilişkili kavramlar öner." : "Suggest concise tags and related concepts for this item.")
+        };
 
         AppendMessage(ChatRole.User, displayPrompt);
         await ExecuteAiBusyAsync(async () =>
@@ -388,6 +450,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
             _txtPrompt.Text = string.Empty;
         }
 
+        var history = BuildConversationHistorySnippet();
         AppendMessage(ChatRole.User, userText);
         await ExecuteAiBusyAsync(async () =>
         {
@@ -396,7 +459,10 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 userText,
                 _activeSpaceId,
                 _context.Preferences.AiModel,
-                _context.Preferences.AiCustomEndpoint);
+                _context.Preferences.AiCustomEndpoint,
+                activeItemId: _selectedItem?.Id,
+                activeCodeFilePath: _activeFilePath,
+                conversationHistory: history);
 
             AppendAssistantResponse(response);
         });
@@ -428,8 +494,10 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _isThinking = true;
         UseWaitCursor = true;
         _btnSummarize.Enabled = false;
+        _btnRewrite.Enabled = false;
+        _btnExtractTasks.Enabled = false;
         _btnSuggestTags.Enabled = false;
-        _btnDevPlan.Enabled = false;
+        _btnAnalyzeCode.Enabled = false;
         _btnSend.Enabled = false;
         _txtPrompt.Enabled = false;
         RebuildChatVisuals();
@@ -449,8 +517,10 @@ public sealed class ContextAndAiPanel : XtraUserControl
             UseWaitCursor = false;
             var hasItem = _selectedItem is not null && !_selectedItem.IsDeleted;
             _btnSummarize.Enabled = hasItem;
+            _btnRewrite.Enabled = hasItem;
+            _btnExtractTasks.Enabled = hasItem;
             _btnSuggestTags.Enabled = hasItem;
-            _btnDevPlan.Enabled = true;
+            _btnAnalyzeCode.Enabled = true;
             _btnSend.Enabled = true;
             _txtPrompt.Enabled = true;
             RebuildChatVisuals();
@@ -458,38 +528,102 @@ public sealed class ContextAndAiPanel : XtraUserControl
         }
     }
 
+    private void ClearConversation()
+    {
+        _messages.Clear();
+        _chkSuggestedTags.Items.Clear();
+        _pendingTasks.Clear();
+        _tagsDrawerHost.Visible = false;
+        RebuildChatVisuals();
+    }
+
     private void PopulateSuggestedTags(AiResponse response)
     {
+        var tr = _context.Localization.CurrentLanguage == "tr";
+        var canWrite = WorkspaceSandboxGuard.CanWriteWorkspace(_context.Preferences.PermissionLevel);
+
         _chkSuggestedTags.Items.Clear();
+        _pendingTasks = response.SuggestedTasks?.ToList() ?? [];
+
+        if (_pendingTasks.Count > 0)
+        {
+            _drawerShowsTasks = true;
+            _lblSuggestedTagsCap.Text = tr ? "ÖNERİLEN KANBAN GÖREVLERİ" : "SUGGESTED KANBAN TASKS";
+            _btnApplyTags.Text = tr ? "Kanban'a Ekle" : "Add to Kanban";
+            foreach (var task in _pendingTasks)
+            {
+                _chkSuggestedTags.Items.Add($"[{task.Priority}] {task.Title}", true);
+            }
+
+            _btnApplyTags.Enabled = canWrite;
+            _tagsDrawerHost.Visible = true;
+            return;
+        }
+
+        _drawerShowsTasks = false;
+        _lblSuggestedTagsCap.Text = tr ? "ÖNERİLEN ETİKETLER" : "SUGGESTED TAGS";
+        _btnApplyTags.Text = tr ? "Seçilenleri Uygula" : "Apply Selected";
         foreach (var tag in response.SuggestedTags)
         {
             _chkSuggestedTags.Items.Add(tag, true);
         }
 
         var hasTags = _chkSuggestedTags.Items.Count > 0 && _selectedItem is not null;
-        _btnApplyTags.Enabled = hasTags;
+        _btnApplyTags.Enabled = hasTags && canWrite;
         _tagsDrawerHost.Visible = hasTags;
     }
 
-    private async Task ApplySelectedTagsAsync()
+    private async Task ApplyDrawerSelectionsAsync()
     {
-        if (_selectedItem is null)
+        var tr = _context.Localization.CurrentLanguage == "tr";
+        if (!WorkspaceSandboxGuard.CanWriteWorkspace(_context.Preferences.PermissionLevel))
         {
-            return;
-        }
-
-        var approved = _chkSuggestedTags.CheckedItems.Cast<object>()
-            .Select(x => x.ToString() ?? string.Empty)
-            .Where(s => !string.IsNullOrWhiteSpace(s))
-            .ToList();
-
-        if (approved.Count == 0)
-        {
+            MicaDialogs.ShowWarning(this, _context.Localization.GetString("Ai.PanelTitle"),
+                tr ? "Salt Okunur güvenlik modu aktif. Yazma izni için Ayarlar → Yapay Zeka yetki düzeyini değiştir." : "Read-Only security mode is active. Change Permission Level in Settings to allow writes.");
             return;
         }
 
         try
         {
+            if (_drawerShowsTasks)
+            {
+                var selectedTasks = new List<AiSuggestedTask>();
+                for (var i = 0; i < _chkSuggestedTags.ItemCount && i < _pendingTasks.Count; i++)
+                {
+                    if (_chkSuggestedTags.GetItemChecked(i))
+                    {
+                        selectedTasks.Add(_pendingTasks[i]);
+                    }
+                }
+
+                if (selectedTasks.Count == 0)
+                {
+                    return;
+                }
+
+                await _context.AiService.ApplyApprovedTasksAsync(selectedTasks, _activeSpaceId, _context.Preferences.PermissionLevel);
+                _pendingTasks.Clear();
+                _chkSuggestedTags.Items.Clear();
+                _tagsDrawerHost.Visible = false;
+                WorkspaceMutated?.Invoke(this, EventArgs.Empty);
+                return;
+            }
+
+            if (_selectedItem is null)
+            {
+                return;
+            }
+
+            var approved = _chkSuggestedTags.CheckedItems.Cast<object>()
+                .Select(x => x.ToString() ?? string.Empty)
+                .Where(s => !string.IsNullOrWhiteSpace(s))
+                .ToList();
+
+            if (approved.Count == 0)
+            {
+                return;
+            }
+
             await _context.AiService.ApplyApprovedTagsAsync(_selectedItem.Id, approved);
             _chkSuggestedTags.Items.Clear();
             _btnApplyTags.Enabled = false;
@@ -754,21 +888,41 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 btnCopy.Text = tr ? "Kopyalandı" : "Copied";
             };
 
+            var canWrite = WorkspaceSandboxGuard.CanWriteWorkspace(_context.Preferences.PermissionLevel);
             var btnInsert = new MicaButton
             {
-                Text = tr ? "Nota Ekle" : "Insert to Note",
-                Size = new Size(92, 24),
+                Text = tr ? "Nota Ekle" : "Insert",
+                Size = new Size(76, 24),
                 Kind = MicaButtonKind.Secondary,
                 CornerRadius = 5,
                 Font = new Font("Segoe UI", 7.75f),
-                Enabled = _selectedItem is not null && !_selectedItem.IsDeleted,
-                Margin = new Padding(0)
+                Enabled = canWrite && _selectedItem is not null && !_selectedItem.IsDeleted,
+                Margin = new Padding(0, 0, 6, 0)
             };
             btnInsert.ApplyTheme(p);
             btnInsert.Click += (_, _) => InsertIntoNoteRequested?.Invoke(this, $"{Environment.NewLine}{Environment.NewLine}{msg.Text}");
 
+            var btnNewNote = new MicaButton
+            {
+                Text = tr ? "Yeni Not" : "New Note",
+                Size = new Size(74, 24),
+                Kind = MicaButtonKind.Secondary,
+                CornerRadius = 5,
+                Font = new Font("Segoe UI", 7.75f),
+                Enabled = canWrite,
+                Margin = new Padding(0)
+            };
+            btnNewNote.ApplyTheme(p);
+            btnNewNote.Click += (_, _) =>
+            {
+                var firstLine = msg.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim('#', '*', ' ') ?? (tr ? "AI Notu" : "AI Note");
+                var title = firstLine.Length > 48 ? firstLine[..45] + "..." : firstLine;
+                CreateNoteFromAiRequested?.Invoke(this, (title, msg.Text));
+            };
+
             actions.Controls.Add(btnCopy);
             actions.Controls.Add(btnInsert);
+            actions.Controls.Add(btnNewNote);
             inner.Controls.Add(actions);
         }
 

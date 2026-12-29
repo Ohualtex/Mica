@@ -22,6 +22,11 @@ public sealed class SettingsViewControl : XtraUserControl
         public override string ToString() => Display;
     }
 
+    private sealed record PermissionOption(WorkspacePermissionLevel Level, string Display)
+    {
+        public override string ToString() => Display;
+    }
+
     private readonly WorkspaceShellContext _context;
     private readonly Panel _navPane;
     private readonly Panel _navDivider;
@@ -46,10 +51,12 @@ public sealed class SettingsViewControl : XtraUserControl
     private readonly LabelControl _lblModelCap;
     private readonly LabelControl _lblEndpointCap;
     private readonly LabelControl _lblKeyCap;
+    private readonly LabelControl _lblPermCap;
     private readonly ComboBoxEdit _cmbProvider;
     private readonly TextEdit _txtModel;
     private readonly TextEdit _txtEndpoint;
     private readonly TextEdit _txtApiKey;
+    private readonly ComboBoxEdit _cmbPermission;
     private readonly MicaButton _btnClearKey;
 
     private readonly MicaButton _btnSave;
@@ -145,7 +152,7 @@ public sealed class SettingsViewControl : XtraUserControl
 
         // --- AI Assistant Page ---
         _pnlAi = new Panel { Dock = DockStyle.Top, AutoSize = true, Visible = false };
-        var aiTable = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 10 };
+        var aiTable = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, ColumnCount = 1, RowCount = 12 };
         aiTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
 
         _lblAiHeader = new LabelControl { Margin = new Padding(0, 0, 0, 4) };
@@ -157,6 +164,7 @@ public sealed class SettingsViewControl : XtraUserControl
         _lblModelCap = CreateFieldLabel(12);
         _lblEndpointCap = CreateFieldLabel(12);
         _lblKeyCap = CreateFieldLabel(12);
+        _lblPermCap = CreateFieldLabel(12);
 
         _cmbProvider = CreateCombo();
         _cmbProvider.Properties.Items.AddRange(new object[] { AiProviderKind.Gemini, AiProviderKind.OpenAiCompatible });
@@ -164,6 +172,7 @@ public sealed class SettingsViewControl : XtraUserControl
         _txtEndpoint = new TextEdit { Dock = DockStyle.Fill };
         _txtApiKey = new TextEdit { Dock = DockStyle.Fill };
         _txtApiKey.Properties.UseSystemPasswordChar = true;
+        _cmbPermission = CreateCombo();
 
         _cmbProvider.SelectedIndexChanged += async (_, _) =>
         {
@@ -208,6 +217,8 @@ public sealed class SettingsViewControl : XtraUserControl
         aiTable.Controls.Add(new MicaRoundedBox(_txtEndpoint, 6, new Padding(10, 5, 8, 4)) { Dock = DockStyle.Fill, Height = 34 }, 0, 7);
         aiTable.Controls.Add(_lblKeyCap, 0, 8);
         aiTable.Controls.Add(keyRow, 0, 9);
+        aiTable.Controls.Add(_lblPermCap, 0, 10);
+        aiTable.Controls.Add(new MicaRoundedBox(_cmbPermission, 6, new Padding(10, 5, 8, 4)) { Dock = DockStyle.Fill, Height = 34 }, 0, 11);
         _pnlAi.Controls.Add(aiTable);
 
         // Action Row (Save + Inline Confirmation)
@@ -284,7 +295,7 @@ public sealed class SettingsViewControl : XtraUserControl
             lbl.Appearance.Options.UseForeColor = true;
         }
 
-        foreach (var lbl in new[] { _lblAppSub, _lblAiSub, _lblLangCap, _lblThemeCap, _lblProviderCap, _lblModelCap, _lblEndpointCap, _lblKeyCap })
+        foreach (var lbl in new[] { _lblAppSub, _lblAiSub, _lblLangCap, _lblThemeCap, _lblProviderCap, _lblModelCap, _lblEndpointCap, _lblKeyCap, _lblPermCap })
         {
             lbl.Appearance.ForeColor = p.Muted;
             lbl.Appearance.Options.UseForeColor = true;
@@ -296,6 +307,7 @@ public sealed class SettingsViewControl : XtraUserControl
         theme.StyleComboBox(_cmbLanguage, p.Card);
         theme.StyleComboBox(_cmbTheme, p.Card);
         theme.StyleComboBox(_cmbProvider, p.Card);
+        theme.StyleComboBox(_cmbPermission, p.Card);
         theme.StyleTextEdit(_txtModel, p.Card);
         theme.StyleTextEdit(_txtEndpoint, p.Card);
         theme.StyleTextEdit(_txtApiKey, p.Card);
@@ -331,6 +343,7 @@ public sealed class SettingsViewControl : XtraUserControl
         _lblModelCap.Text = loc.GetString("Settings.AiModel");
         _lblEndpointCap.Text = loc.GetString("Settings.AiEndpoint");
         _lblKeyCap.Text = loc.GetString("Settings.ApiKey");
+        _lblPermCap.Text = tr ? "AI & CLI Güvenlik Yetki Düzeyi (Sandbox)" : "AI & CLI Security Permission Level (Sandbox)";
         _btnClearKey.Text = loc.GetString("Settings.ClearKey");
         _btnSave.Text = tr ? "Değişiklikleri Kaydet" : "Save Changes";
 
@@ -342,6 +355,8 @@ public sealed class SettingsViewControl : XtraUserControl
         var loc = _context.Localization;
         var currentLang = (_cmbLanguage.SelectedItem as LanguageOption)?.Code ?? _context.Preferences.Language;
         var currentTheme = (_cmbTheme.SelectedItem as ThemeOption)?.Mode ?? _context.Preferences.ThemeMode;
+        var currentPerm = (_cmbPermission.SelectedItem as PermissionOption)?.Level ?? _context.Preferences.PermissionLevel;
+        var tr = loc.CurrentLanguage == "tr";
 
         _cmbLanguage.Properties.Items.Clear();
         _cmbLanguage.Properties.Items.Add(new LanguageOption("en", "English"));
@@ -355,6 +370,19 @@ public sealed class SettingsViewControl : XtraUserControl
         _cmbTheme.Properties.Items.Add(new ThemeOption(MicaThemeMode.Light, loc.GetString("Settings.ThemeLight")));
         _cmbTheme.SelectedItem = _cmbTheme.Properties.Items.Cast<ThemeOption>()
             .FirstOrDefault(o => o.Mode == currentTheme) ?? _cmbTheme.Properties.Items[0];
+
+        _cmbPermission.Properties.Items.Clear();
+        _cmbPermission.Properties.Items.Add(new PermissionOption(
+            WorkspacePermissionLevel.ReadOnly,
+            tr ? "Salt Okunur (Sadece oku, özetle, analiz et — yazma kapalı)" : "Read-Only (Read, summarize & analyze only — no writes)"));
+        _cmbPermission.Properties.Items.Add(new PermissionOption(
+            WorkspacePermissionLevel.WorkspaceScoped,
+            tr ? "Çalışma Alanı Onaylı (Önerilen — sadece Mica DB içinde onaylı yazma)" : "Workspace Scoped (Recommended — confirmed Mica DB writes only)"));
+        _cmbPermission.Properties.Items.Add(new PermissionOption(
+            WorkspacePermissionLevel.SandboxExport,
+            tr ? "İzole Sandbox Dışa Aktarma (Mica DB + yalnızca Sandbox klasörü)" : "Isolated Sandbox Export (Mica DB + Sandbox folder only)"));
+        _cmbPermission.SelectedItem = _cmbPermission.Properties.Items.Cast<PermissionOption>()
+            .FirstOrDefault(o => o.Level == currentPerm) ?? _cmbPermission.Properties.Items[1];
     }
 
     private async Task UpdateKeyPromptAsync(AiProviderKind kind)
@@ -373,10 +401,12 @@ public sealed class SettingsViewControl : XtraUserControl
             var lang = (_cmbLanguage.SelectedItem as LanguageOption)?.Code ?? "en";
             var themeMode = (_cmbTheme.SelectedItem as ThemeOption)?.Mode ?? MicaThemeMode.System;
             var provider = _cmbProvider.SelectedItem is AiProviderKind kind ? kind : AiProviderKind.Gemini;
+            var permission = (_cmbPermission.SelectedItem as PermissionOption)?.Level ?? WorkspacePermissionLevel.WorkspaceScoped;
 
             _context.Preferences.Language = lang;
             _context.Preferences.ThemeMode = themeMode;
             _context.Preferences.AiProvider = provider;
+            _context.Preferences.PermissionLevel = permission;
             _context.Preferences.AiModel = string.IsNullOrWhiteSpace(_txtModel.Text)
                 ? (provider == AiProviderKind.Gemini ? "gemini-3.5-flash-lite" : "gpt-4o-mini")
                 : _txtModel.Text.Trim();

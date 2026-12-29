@@ -31,6 +31,8 @@ public sealed class AppPreferences
 
     public string? AiCustomEndpoint { get; set; }
 
+    public WorkspacePermissionLevel PermissionLevel { get; set; } = WorkspacePermissionLevel.WorkspaceScoped;
+
     public static string GetAppDataDirectory()
     {
         var dir = Path.Combine(

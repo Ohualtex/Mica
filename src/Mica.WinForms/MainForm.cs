@@ -583,6 +583,19 @@ public sealed class MainForm : XtraForm
             _editorView.AppendTextToEditor(text);
             ShowToast(_context.Localization.GetString("Ai.PanelTitle"), _context.Localization.CurrentLanguage == "tr" ? "AI yanıtı aktif nota eklendi." : "AI response appended to active note.", MicaGlyph.SparkleAi);
         };
+        _contextPanel.CreateNoteFromAiRequested += async (_, payload) =>
+        {
+            try
+            {
+                var created = await _context.AiService.CreateNoteFromAiAsync(payload.Title, payload.Content, _activeSpaceId, _context.Preferences.PermissionLevel);
+                await NavigateToItemAsync(created.Id, recordHistory: true);
+                ShowToast(_context.Localization.GetString("Ai.PanelTitle"), created.Title, MicaGlyph.NewNote);
+            }
+            catch (Exception ex)
+            {
+                MicaDialogs.ShowWarning(this, _context.Localization.GetString("Ai.PanelTitle"), ex.Message);
+            }
+        };
         _rightInspectorHost.Controls.Add(_contextPanel);
 
         // Isolate workspace docking inside _workspaceBody so DevExpress BarManager dock controls never overlap _viewHost
@@ -949,6 +962,7 @@ public sealed class MainForm : XtraForm
         _editorView.FlushPendingSave();
         _isSettingsOpen = false;
         _activeFilePath = null;
+        _contextPanel.SetActiveFilePath(null);
         _activeViewMode = mode;
         var targetView = _allViews.First(v => v.ViewMode == mode);
         _viewHost.Controls.Clear();
@@ -982,6 +996,7 @@ public sealed class MainForm : XtraForm
         _editorView.FlushPendingSave();
         _isSettingsOpen = false;
         _activeFilePath = filePath;
+        _contextPanel.SetActiveFilePath(filePath);
 
         if (!_openFileTabs.Any(p => string.Equals(p, filePath, StringComparison.OrdinalIgnoreCase)))
         {

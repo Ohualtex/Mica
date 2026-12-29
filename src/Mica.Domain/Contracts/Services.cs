@@ -91,12 +91,21 @@ public sealed record AiRequest(
     string? CustomEndpoint = null);
 
 /// <summary>
-/// Structured AI response containing generated answer and optional metadata suggestions.
+/// Represents a single actionable Kanban task proposed by the AI assistant before user confirmation.
+/// </summary>
+public sealed record AiSuggestedTask(
+    string Title,
+    WorkTaskPriority Priority,
+    string Description);
+
+/// <summary>
+/// Structured AI response containing generated answer and optional metadata/task suggestions.
 /// </summary>
 public sealed record AiResponse(
     string Content,
     IReadOnlyList<string> SuggestedTags,
-    IReadOnlyList<string> SuggestedRelations);
+    IReadOnlyList<string> SuggestedRelations,
+    IReadOnlyList<AiSuggestedTask>? SuggestedTasks = null);
 
 /// <summary>
 /// Polymorphic contract for BYOK AI providers (e.g., Gemini, OpenAI-compatible).

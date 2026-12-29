@@ -65,7 +65,25 @@ public enum AiTaskKind
 {
     Summarize = 0,
     SuggestMetadata = 1,
-    AskWorkspace = 2
+    AskWorkspace = 2,
+    Rewrite = 3,
+    ExtractTasks = 4,
+    AnalyzeCode = 5
+}
+
+/// <summary>
+/// Controls what actions the AI assistant and Mica CLI are allowed to perform (Sandbox security policy).
+/// </summary>
+public enum WorkspacePermissionLevel
+{
+    /// <summary>Strictly read-only: AI and CLI can only read, search, summarize, and analyze.</summary>
+    ReadOnly = 0,
+
+    /// <summary>Confirmed workspace writes: can create/update notes, tasks, tags, and relations inside SQLite only.</summary>
+    WorkspaceScoped = 1,
+
+    /// <summary>Workspace writes plus isolated file exports strictly confined to %LocalAppData%\Mica\Sandbox\.</summary>
+    SandboxExport = 2
 }
 
 /// <summary>

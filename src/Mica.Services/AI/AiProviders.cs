@@ -5,6 +5,7 @@ using Mica.Domain.Contracts;
 using Mica.Domain.Entities;
 using Mica.Domain.Enums;
 using Mica.Domain.Exceptions;
+using Mica.Services.Security;
 
 namespace Mica.Services.AI;
 
@@ -80,7 +81,13 @@ public abstract class AiProviderBase : IAiProvider
         AiTaskKind.SuggestMetadata =>
             "You are Mica's workspace organizer. Respond ONLY with valid JSON containing keys: \"summary\" (string), \"tags\" (array of 1-5 short tags), and \"relations\" (array of suggested target item titles or short relation phrases). Do not invent facts.",
         AiTaskKind.AskWorkspace =>
-            "You are Mica's workspace assistant. Answer the user's question strictly using the provided workspace context. If the answer is not in the context, state that clearly.",
+            "You are Mica's intelligent workspace assistant. Answer using the provided workspace context, active note, open code file, and conversation history. Match the user's language, be concrete, and clearly note if something is not present in the workspace.",
+        AiTaskKind.Rewrite =>
+            "You are Mica's technical editor. Improve the structure, clarity, grammar, and Markdown formatting of the provided note while preserving all facts, wiki-links [[...]], and code blocks. Respond in the same language with clean Markdown ready to paste.",
+        AiTaskKind.ExtractTasks =>
+            "You are Mica's project planner. Extract concrete, actionable Kanban tasks from the provided workspace context. Respond ONLY with valid JSON containing keys: \"summary\" (short overview string) and \"tasks\" (array of 1-6 objects each with \"title\", \"priority\" as Low|Medium|High, and \"description\"). Match the language of the content.",
+        AiTaskKind.AnalyzeCode =>
+            "You are Mica's senior software engineer assistant. Analyze the provided source file for OOP design, potential bugs, edge cases, and concrete improvements. Be concise, practical, and match the user's language.",
         _ => "You are a helpful workspace assistant."
     };
 
@@ -96,7 +103,7 @@ public abstract class AiProviderBase : IAiProvider
 
     private static AiResponse ParseStructuredResponse(AiTaskKind taskKind, string text)
     {
-        if (taskKind != AiTaskKind.SuggestMetadata)
+        if (taskKind != AiTaskKind.SuggestMetadata && taskKind != AiTaskKind.ExtractTasks)
         {
             return new AiResponse(text.Trim(), Array.Empty<string>(), Array.Empty<string>());
         }
@@ -112,12 +119,52 @@ public abstract class AiProviderBase : IAiProvider
 
             var tags = ReadStringArray(root, "tags");
             var relations = ReadStringArray(root, "relations");
-            return new AiResponse(summary, tags, relations);
+            var tasks = ReadSuggestedTasks(root);
+            return new AiResponse(summary, tags, relations, tasks);
         }
         catch (JsonException)
         {
             return new AiResponse(text.Trim(), Array.Empty<string>(), Array.Empty<string>());
         }
+    }
+
+    private static IReadOnlyList<AiSuggestedTask> ReadSuggestedTasks(JsonElement root)
+    {
+        if (!root.TryGetProperty("tasks", out var arr) || arr.ValueKind != JsonValueKind.Array)
+        {
+            return Array.Empty<AiSuggestedTask>();
+        }
+
+        var result = new List<AiSuggestedTask>();
+        foreach (var el in arr.EnumerateArray())
+        {
+            if (el.ValueKind != JsonValueKind.Object)
+            {
+                continue;
+            }
+
+            var title = el.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String
+                ? t.GetString()?.Trim() ?? string.Empty
+                : string.Empty;
+            if (string.IsNullOrWhiteSpace(title))
+            {
+                continue;
+            }
+
+            var desc = el.TryGetProperty("description", out var d) && d.ValueKind == JsonValueKind.String
+                ? d.GetString()?.Trim() ?? string.Empty
+                : string.Empty;
+            var prioRaw = el.TryGetProperty("priority", out var p) && p.ValueKind == JsonValueKind.String
+                ? p.GetString()?.Trim() ?? "Medium"
+                : "Medium";
+            var prio = Enum.TryParse<WorkTaskPriority>(prioRaw, true, out var parsed)
+                ? parsed
+                : WorkTaskPriority.Medium;
+
+            result.Add(new AiSuggestedTask(title, prio, desc));
+        }
+
+        return result;
     }
 
     private static IReadOnlyList<string> ReadStringArray(JsonElement root, string propertyName)
@@ -345,16 +392,60 @@ public sealed class AiAssistantService
         Guid? spaceId = null,
         string? modelName = null,
         string? customEndpoint = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? activeItemId = null,
+        string? activeCodeFilePath = null,
+        string? conversationHistory = null)
     {
         var items = spaceId.HasValue
             ? await _items.GetBySpaceIdAsync(spaceId.Value, ct)
             : await _items.ListAllAsync(ct);
 
         var contextBuilder = new StringBuilder();
-        foreach (var item in items.Take(25))
+        contextBuilder.AppendLine("=== Workspace Items & Tasks ===");
+        foreach (var item in items.Take(30))
         {
-            contextBuilder.AppendLine($"- {item.Title}: {item.GetSummaryPreview(200)}");
+            var taskInfo = item.IsTaskEnabled
+                ? $" [Task: {item.TaskStatus}, Priority: {item.Priority}{(item.DueDateUtc.HasValue ? $", Due: {item.DueDateUtc:yyyy-MM-dd}" : string.Empty)}]"
+                : string.Empty;
+            contextBuilder.AppendLine($"- {item.Title}{taskInfo}: {item.GetSummaryPreview(220)}");
+        }
+
+        if (activeItemId.HasValue)
+        {
+            var active = await _items.GetByIdAsync(activeItemId.Value, ct);
+            if (active is not null)
+            {
+                contextBuilder.AppendLine();
+                contextBuilder.AppendLine($"=== Active Note (Full Content): {active.Title} ===");
+                contextBuilder.AppendLine(active.ContentMarkdown.Length > 4500 ? active.ContentMarkdown[..4500] : active.ContentMarkdown);
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(activeCodeFilePath) && File.Exists(activeCodeFilePath))
+        {
+            try
+            {
+                var info = new FileInfo(activeCodeFilePath);
+                if (info.Length <= 256 * 1024)
+                {
+                    var code = await File.ReadAllTextAsync(activeCodeFilePath, ct);
+                    contextBuilder.AppendLine();
+                    contextBuilder.AppendLine($"=== Currently Open Code File (Read-Only): {Path.GetFileName(activeCodeFilePath)} ===");
+                    contextBuilder.AppendLine(code.Length > 6000 ? code[..6000] : code);
+                }
+            }
+            catch
+            {
+                // Ignore unreadable files gracefully
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(conversationHistory))
+        {
+            contextBuilder.AppendLine();
+            contextBuilder.AppendLine("=== Recent Conversation ===");
+            contextBuilder.AppendLine(conversationHistory);
         }
 
         return await ExecuteProviderAsync(
@@ -365,6 +456,86 @@ public sealed class AiAssistantService
             modelName,
             customEndpoint,
             ct);
+    }
+
+    public async Task<AiResponse> AnalyzeCodeFileAsync(
+        AiProviderKind providerKind,
+        string filePath,
+        string prompt,
+        string? modelName = null,
+        string? customEndpoint = null,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+        {
+            throw new ValidationException("No readable source file is currently open.");
+        }
+
+        var code = await File.ReadAllTextAsync(filePath, ct);
+        var context = $"File: {Path.GetFileName(filePath)}\nPath: {filePath}\n\n```\n{(code.Length > 9000 ? code[..9000] : code)}\n```";
+        return await ExecuteProviderAsync(providerKind, AiTaskKind.AnalyzeCode, prompt, context, modelName, customEndpoint, ct);
+    }
+
+    /// <summary>
+    /// Creates user-approved Kanban tasks proposed by AI, strictly enforcing the active sandbox permission level.
+    /// </summary>
+    public async Task<IReadOnlyList<WorkspaceItem>> ApplyApprovedTasksAsync(
+        IEnumerable<AiSuggestedTask> approvedTasks,
+        Guid? spaceId,
+        WorkspacePermissionLevel permissionLevel,
+        CancellationToken ct = default)
+    {
+        WorkspaceSandboxGuard.EnsureWorkspaceWriteAllowed(permissionLevel, "Create AI Tasks");
+        var created = new List<WorkspaceItem>();
+
+        foreach (var task in approvedTasks)
+        {
+            if (string.IsNullOrWhiteSpace(task.Title))
+            {
+                continue;
+            }
+
+            var item = await _itemService.CreateItemAsync(task.Title.Trim(), task.Description ?? string.Empty, spaceId, ct);
+            await _itemService.ConfigureTaskAsync(item.Id, true, WorkTaskStatus.Todo, task.Priority, null, ct);
+            created.Add(item);
+        }
+
+        if (created.Count > 0)
+        {
+            await _logs.AddAsync(
+                new ActivityLog(
+                    AuditActionType.AiSuggestionApplied,
+                    nameof(WorkspaceItem),
+                    created[0].Id,
+                    $"Created {created.Count} user-approved Kanban task(s) from AI extraction."),
+                ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+        }
+
+        return created;
+    }
+
+    /// <summary>
+    /// Creates a new workspace note from an AI response after explicit user confirmation.
+    /// </summary>
+    public async Task<WorkspaceItem> CreateNoteFromAiAsync(
+        string title,
+        string markdownContent,
+        Guid? spaceId,
+        WorkspacePermissionLevel permissionLevel,
+        CancellationToken ct = default)
+    {
+        WorkspaceSandboxGuard.EnsureWorkspaceWriteAllowed(permissionLevel, "Create Note From AI");
+        var created = await _itemService.CreateItemAsync(title, markdownContent, spaceId, ct);
+        await _logs.AddAsync(
+            new ActivityLog(
+                AuditActionType.AiSuggestionApplied,
+                nameof(WorkspaceItem),
+                created.Id,
+                $"Created new workspace note '{created.Title}' from AI response."),
+            ct);
+        await _unitOfWork.SaveChangesAsync(ct);
+        return created;
     }
 
     /// <summary>
