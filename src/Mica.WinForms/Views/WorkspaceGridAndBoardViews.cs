@@ -368,6 +368,7 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _tileView.OptionsKanban.GroupFooterButton.Visible = DefaultBoolean.False;
         _tileView.OptionsDragDrop.AllowDrag = true;
         _tileView.ItemDrop += OnTileItemDrop;
+        _tileView.CustomDrawTile += OnCustomDrawKanbanTile;
 
         var colGroup = new GridColumn { FieldName = nameof(WorkspaceItemRow.TaskStatusText), Caption = "Status", Visible = true };
         var colTitle = new GridColumn { FieldName = nameof(WorkspaceItemRow.Title), Caption = " ", Visible = true };
@@ -712,5 +713,168 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
             ? parsed
             : WorkTaskStatus.None;
         TaskStatusChanged?.Invoke(this, (row.Id, nextStatus));
+    }
+
+    private void OnCustomDrawKanbanTile(object? sender, DevExpress.XtraGrid.Views.Tile.TileViewItemCustomDrawEventArgs e)
+    {
+        if (_tileView.GetRow(e.RowHandle) is not WorkspaceItemRow row)
+        {
+            return;
+        }
+
+        var p = _theme?.Current ?? MicaPalette.CrystalCharcoalDark;
+        var tr = _loc?.CurrentLanguage == "tr";
+        var g = e.Cache.Graphics;
+        if (g is null)
+        {
+            return;
+        }
+        g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+
+        // Clear background cleanly so no boxy skin rectangle bleeds through
+        using (var clearBg = new SolidBrush(p.Canvas))
+        {
+            g.FillRectangle(clearBg, e.Bounds);
+        }
+
+        var cardRect = new RectangleF(e.Bounds.X + 2f, e.Bounds.Y + 2f, Math.Max(40, e.Bounds.Width - 4f), Math.Max(40, e.Bounds.Height - 6f));
+
+        // Subtle elevation shadow in Light mode
+        if (!p.IsDark)
+        {
+            var shadowRect = new RectangleF(cardRect.X, cardRect.Y + 2f, cardRect.Width, cardRect.Height);
+            using var shadowPath = RoundedDrawHelper.CreatePath(shadowRect, 10f);
+            using var shadowBrush = new SolidBrush(Color.FromArgb(16, 15, 23, 42));
+            g.FillPath(shadowBrush, shadowPath);
+        }
+
+        var cardFill = e.IsFocused
+            ? (p.IsDark ? Color.FromArgb(40, 38, 58) : Color.FromArgb(245, 244, 255))
+            : (p.IsDark ? p.Card : Color.White);
+        var cardBorder = e.IsFocused
+            ? p.Accent
+            : (p.IsDark ? p.Border : Color.FromArgb(218, 223, 235));
+
+        using (var cardPath = RoundedDrawHelper.CreatePath(cardRect, 10f))
+        {
+            using var fillBrush = new SolidBrush(cardFill);
+            using var borderPen = new Pen(cardBorder, e.IsFocused ? 1.4f : 1f);
+            g.FillPath(fillBrush, cardPath);
+            g.DrawPath(borderPen, cardPath);
+        }
+
+        var stripeColor = !row.IsTaskEnabled
+            ? p.Muted
+            : row.PriorityText == nameof(WorkTaskPriority.High)
+                ? p.Warning
+                : row.PriorityText == nameof(WorkTaskPriority.Medium) ? p.Accent : p.Success;
+
+        // Rounded left accent indicator bar
+        var stripeRect = new RectangleF(cardRect.X + 5f, cardRect.Y + 12f, 3.5f, cardRect.Height - 24f);
+        using (var stripePath = RoundedDrawHelper.CreatePath(stripeRect, 1.75f))
+        using (var stripeBrush = new SolidBrush(stripeColor))
+        {
+            g.FillPath(stripeBrush, stripePath);
+        }
+
+        var left = (int)cardRect.X + 18;
+        var textW = Math.Max(60, (int)cardRect.Width - 30);
+
+        using var titleFont = new Font("Segoe UI Semibold", 9.5f);
+        using var prevFont = new Font("Segoe UI", 8.25f);
+        using var pillFont = new Font("Segoe UI Semibold", 7.5f);
+        using var dateFont = new Font("Segoe UI", 7.75f);
+
+        // Title (up to 2 crisp lines)
+        var titleRect = new Rectangle(left, (int)cardRect.Y + 12, textW, 38);
+        TextRenderer.DrawText(
+            g,
+            row.Title,
+            titleFont,
+            titleRect,
+            p.Text,
+            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        // Preview (up to 2 subtle lines)
+        var previewText = string.IsNullOrWhiteSpace(row.Preview) ? "—" : row.Preview.Replace('\n', ' ');
+        var prevRect = new Rectangle(left, (int)cardRect.Y + 54, textW, 42);
+        TextRenderer.DrawText(
+            g,
+            previewText,
+            prevFont,
+            prevRect,
+            p.Muted,
+            TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+        // Thin hairline divider above footer
+        var footerLineY = cardRect.Bottom - 36f;
+        using (var sepPen = new Pen(Color.FromArgb(p.IsDark ? 65 : 90, p.Border), 1f))
+        {
+            g.DrawLine(sepPen, left, footerLineY, cardRect.Right - 14f, footerLineY);
+        }
+
+        // Bottom row: Rounded Priority / Note pill + optional File pill + right-aligned date
+        var badgeFg = !row.IsTaskEnabled ? p.Muted : stripeColor;
+        var badgeText = !row.IsTaskEnabled
+            ? (tr ? "Not" : "Note")
+            : tr
+                ? row.PriorityText switch
+                {
+                    nameof(WorkTaskPriority.High) => "Yüksek",
+                    nameof(WorkTaskPriority.Medium) => "Orta",
+                    nameof(WorkTaskPriority.Low) => "Düşük",
+                    _ => row.PriorityText
+                }
+                : row.PriorityText;
+
+        var pillY = (int)cardRect.Bottom - 28;
+        var curX = left;
+        curX += DrawCardPill(g, pillFont, badgeText, curX, pillY, badgeFg);
+
+        if (row.DetachedFileCount > 0)
+        {
+            curX += DrawCardPill(g, pillFont, tr ? $"Kopuk ({row.DetachedFileCount})" : $"Detached ({row.DetachedFileCount})", curX, pillY, p.Warning);
+        }
+        else if (row.FileCount > 0)
+        {
+            var fileLbl = tr ? $"{row.FileCount} dosya" : (row.FileCount == 1 ? "1 file" : $"{row.FileCount} files");
+            curX += DrawCardPill(g, pillFont, fileLbl, curX, pillY, p.Success);
+        }
+
+        var dateRef = row.DueDateUtc ?? row.UpdatedAtUtc;
+        var shortDate = MicaFormat.ShortDate(dateRef, _loc?.CurrentLanguage);
+        var dateLabel = row.DueDateUtc.HasValue && row.IsTaskEnabled
+            ? (tr ? $"Son: {shortDate}" : $"Due {shortDate}")
+            : shortDate;
+        var dateRect = new Rectangle(curX, pillY, Math.Max(40, (int)cardRect.Right - 14 - curX), 20);
+        TextRenderer.DrawText(
+            g,
+            dateLabel,
+            dateFont,
+            dateRect,
+            p.Muted,
+            TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+
+        e.Handled = true;
+    }
+
+    private static int DrawCardPill(Graphics g, Font font, string text, int x, int y, Color accent)
+    {
+        var sz = TextRenderer.MeasureText(text, font, Size.Empty, TextFormatFlags.NoPadding);
+        var w = sz.Width + 14;
+        var rect = new RectangleF(x, y, w, 20f);
+        using var path = RoundedDrawHelper.CreatePath(rect, 6f);
+        using var fill = new SolidBrush(Color.FromArgb(28, accent));
+        using var border = new Pen(Color.FromArgb(95, accent), 1f);
+        g.FillPath(fill, path);
+        g.DrawPath(border, path);
+        TextRenderer.DrawText(
+            g,
+            text,
+            font,
+            Rectangle.Round(rect),
+            accent,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        return w + 6;
     }
 }
