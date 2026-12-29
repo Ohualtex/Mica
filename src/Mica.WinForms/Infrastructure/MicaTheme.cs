@@ -240,20 +240,28 @@ public sealed class MicaThemeManager : IDisposable
         var p = Current;
         var bg = backColor ?? p.Card;
 
+        edit.Properties.LookAndFeel.UseDefaultLookAndFeel = false;
+        edit.Properties.LookAndFeel.Style = LookAndFeelStyle.Flat;
+
         if (edit.Parent is MicaRoundedBox box)
         {
             box.FillOverride = bg;
             box.ApplyTheme(p);
+            edit.Properties.AutoHeight = false;
             edit.Properties.BorderStyle = BorderStyles.NoBorder;
             edit.Properties.Appearance.BackColor = bg;
             edit.Properties.Appearance.ForeColor = p.Text;
+            edit.Properties.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
             edit.Properties.Appearance.Options.UseBackColor = true;
             edit.Properties.Appearance.Options.UseForeColor = true;
+            edit.Properties.Appearance.Options.UseTextOptions = true;
             edit.Properties.Appearance.Options.UseBorderColor = false;
             edit.Properties.AppearanceFocused.BackColor = bg;
             edit.Properties.AppearanceFocused.ForeColor = p.Text;
+            edit.Properties.AppearanceFocused.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
             edit.Properties.AppearanceFocused.Options.UseBackColor = true;
             edit.Properties.AppearanceFocused.Options.UseForeColor = true;
+            edit.Properties.AppearanceFocused.Options.UseTextOptions = true;
             edit.Properties.AppearanceFocused.Options.UseBorderColor = false;
             edit.Properties.NullValuePromptShowForEmptyValue = true;
             return;
@@ -278,11 +286,27 @@ public sealed class MicaThemeManager : IDisposable
     public void StyleMemoEdit(MemoEdit memo, Color? backColor = null)
     {
         var p = Current;
+        var bg = backColor ?? p.Canvas;
+        memo.Properties.LookAndFeel.UseDefaultLookAndFeel = false;
+        memo.Properties.LookAndFeel.Style = LookAndFeelStyle.Flat;
         memo.Properties.BorderStyle = BorderStyles.NoBorder;
-        memo.Properties.Appearance.BackColor = backColor ?? p.Canvas;
+        memo.Properties.Appearance.BackColor = bg;
         memo.Properties.Appearance.ForeColor = p.Text;
         memo.Properties.Appearance.Options.UseBackColor = true;
         memo.Properties.Appearance.Options.UseForeColor = true;
+        memo.Properties.Appearance.Options.UseBorderColor = false;
+        memo.Properties.AppearanceFocused.BackColor = bg;
+        memo.Properties.AppearanceFocused.ForeColor = p.Text;
+        memo.Properties.AppearanceFocused.Options.UseBackColor = true;
+        memo.Properties.AppearanceFocused.Options.UseForeColor = true;
+        memo.Properties.AppearanceFocused.Options.UseBorderColor = false;
+        memo.Properties.NullValuePromptShowForEmptyValue = true;
+
+        if (memo.Parent is MicaRoundedBox box)
+        {
+            box.FillOverride = bg;
+            box.ApplyTheme(p);
+        }
 
         if (memo.MaskBox is Control maskBox)
         {
