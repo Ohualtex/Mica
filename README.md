@@ -6,19 +6,19 @@ Mica is a Windows desktop and CLI personal workspace built with **C# / .NET 11**
 
 ---
 
-## Core Design Principles & Highlights (`v2.0.0`)
+## Core Design Principles & Highlights (`v2.0.4`)
 
 - **Zero-Friction Start & Session Persistence:** Mica opens directly into your workspace and remembers your exact window bounds/maximized state (with multi-monitor safety), left/right sidebar widths and modes, active view/scope, editor mode (`Edit`/`Split`/`Preview`/`Focus`), and open Note & File tabs across restarts (`session.json`).
 - **Spaces with Single-Parent Nesting & Safe Inheritance:** Organize items into optional hierarchical **Spaces**. Deleting a parent space previews every impact (child spaces, solely owned items, multi-space shared items, semantic links) and lets child spaces survive and inherit a chosen parent location.
 - **Non-Copying Physical File Links (`Detached` Recovery):** Linking a file or project folder stores a reference rather than duplicating disk data. If a file moves or disappears, your notes, tasks, tags, and relations remain intact and the link surfaces as `Detached` with one-click **Relink**.
 - **View ≠ Content (4 Polymorphic Views):** Switch seamlessly between:
-  - **Editor View** (`SplitContainerControl` with `Edit`/`Split`/`Preview`/`Focus`, Markdown formatting bar, syntax-highlighted code blocks, `700ms` auto-save, `[[Wiki-Links]]`, and clickable incoming **Backlinks**)
-  - **Table View** (`GridControl` + live search and rounded status/priority pills)
-  - **Kanban Board** (`TileView` 4-column drag-and-drop workflow with `Tasks Only` filter)
-  - **Editable Relation Graph** (`GraphViewControl` with interconnected Space/Item/File topology, **Edit Mode** dot-grid, and persistent custom node coordinates in `graph_layout.json`)
-- **VS Code Shell & Universal Center File Viewer:** 48px Activity Bar, 24px Status Bar, inline **Settings**, left **Codebase** and **Context/Activity** sidebars, symmetrical top tab bar, and a universal center `FileViewerControl` opening source code (with clickable Symbol Chips + `Ctrl+S`), images, and binary/PDF files in their own tabs, plus unified **`Ctrl+K`** Quick Switcher.
+  - **Zero-Flicker Editor View** (`SplitContainerControl` with `Edit`/`Split`/`Preview`/`Focus`, 1px hairline divider, debounced RTF preview with `WM_SETREDRAW` scroll preservation, `700ms` silent in-place auto-save, Markdown formatting bar, syntax-highlighted code blocks, `[[Wiki-Links]]`, and clickable incoming **Backlinks**)
+  - **Table View** (`GridControl` + live search, pixel scrolling, and rounded status/priority pills)
+  - **Kanban Board** (`TileView` 4-column drag-and-drop workflow with custom-drawn anti-aliased rounded cards, elevation shadows, priority accent stripes, `Tasks Only` filter, and empty-click deselection)
+  - **Interactive Relation Graph** (`GraphViewControl` with interconnected Space/Item/File topology, screen-space hit-testing, collision-free transparent node labels, focus-only relation labels, pan-safe node selection, **Edit Mode** dot-grid, and persistent coordinates in `graph_layout.json`)
+- **VS Code Shell, Segmented Context/Activity & Universal File Viewer:** 48px Activity Bar with Lucide-inspired vector icons (`Crystal Charcoal` Light & Dark themes, full Turkish & English localization), 24px Status Bar, inline **Settings**, left **Codebase** and segmented **Context & Activity** timeline sidebars, symmetrical top tab bar, universal center `FileViewerControl` (source code with clickable Symbol Chips + `Ctrl+S`, images, binary/PDF files), and unified **`Ctrl+K`** Quick Switcher.
 - **Modern AI v2 Assistant (BYOK) & 3-Tier Sandbox Security Policy:**
-  - VS Code Copilot / Cursor-style multi-turn chat stream with active note, workspace tasks, and open code file context.
+  - VS Code Copilot / Cursor-style multi-turn chat stream with auto-growing composer, active note, workspace tasks, and open code file context.
   - One-click **Summarize**, **Rewrite & Polish**, **Extract Kanban Tasks** (with confirmation drawer creating real SQLite tasks), **Suggest Tags & Links**, **Analyze Open Code File**, and **Copy / Insert into Note / New Note** actions.
   - Supports **Google Gemini** (default `gemini-3.5-flash-lite`) and **OpenAI-compatible** providers; API keys are encrypted locally via **Windows DPAPI** (`%LocalAppData%\Mica\secrets.dat`) and never written to SQLite.
   - Configurable **Security Permission Level** in Settings (`ReadOnly`, `WorkspaceScoped`, `SandboxExport`) enforced by `WorkspaceSandboxGuard` to block unauthorized mutations, path traversal (`..`), and executable/script writes.
@@ -58,14 +58,14 @@ Mica.sln
 - **Database & ORM:** SQLite + Entity Framework Core (`11.0.1`, 9 relational tables)
 - **Testing:** xUnit + SQLite `:memory:` integration & Sandbox security tests (`18/18` passing)
 - **Security:** Windows DPAPI (`CryptProtectData` / `CryptUnprotectData`) + `WorkspaceSandboxGuard`
-- **Packaging & Releases:** Inno Setup `Setup.exe`, `win-x64.zip`, and `SHA256SUMS.txt` on GitHub Releases
+- **Packaging & CI Releases:** Automated GitHub Actions (`windows-latest`) self-contained `win-x64` builds producing Inno Setup `Setup.exe`, portable `win-x64.zip`, and `SHA256SUMS.txt` (including both `Mica.WinForms.exe` and `mica.exe`)
 
 ---
 
 ## Getting Started
 
 ### Option 1: Install via Windows Setup (Recommended)
-Download **`Mica-v2.0.0-Setup.exe`** (or portable `Mica-v2.0.0-win-x64.zip`) from the [GitHub Releases](https://github.com/Ohualtex/Mica/releases/latest) page. Both `Mica.WinForms.exe` (Desktop) and `mica.exe` (CLI) are included.
+Download **`Mica-v2.0.4-Setup.exe`** (or portable `Mica-v2.0.4-win-x64.zip`) from the [GitHub Releases](https://github.com/Ohualtex/Mica/releases/latest) page. Both `Mica.WinForms.exe` (Desktop) and `mica.exe` (CLI) are included in a self-contained `win-x64` package.
 
 ### Option 2: Build & Run from Source
 ```powershell
@@ -101,4 +101,4 @@ Never commit API keys, connection strings, or local `.db` files to version contr
 
 ## Status
 
-Currently at **`v2.0.0`** (Stable). All core desktop modules, 4 polymorphic views, universal `FileViewerControl`, AI v2 multi-turn assistant with Kanban task extraction and code analysis, 3-tier Sandbox security policy, full session persistence, standalone `mica` CLI, automated test suite (`18/18`), and Windows `Setup.exe` + `.zip` releases are complete and verified.
+Currently at **`v2.0.4`** (Stable). All core desktop modules, 4 polymorphic views (zero-flicker Editor, Table, custom-drawn Kanban Board, interactive Relation Graph), segmented Context & Activity timeline, universal `FileViewerControl`, AI v2 multi-turn assistant with Kanban task extraction and code analysis, 3-tier Sandbox security policy, full session persistence, standalone `mica` CLI, automated test suite (`18/18`), and CI-built self-contained Windows `Setup.exe` + `.zip` releases are complete and verified.
