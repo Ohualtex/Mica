@@ -103,6 +103,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
     private GraphNode? _draggingNode;
     private readonly Dictionary<GraphNode, RectangleF> _drawnLabelRects = [];
     private bool _isPanning;
+    private bool _didPan;
     private bool _hasFittedOnce;
     private Point _lastMouse;
     private Point _mouseDownPoint;
@@ -1071,23 +1072,22 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         _lastMouse = e.Location;
         _draggingNode = HitTestNode(e.Location);
         _isPanning = _draggingNode is null;
-        _selectedNode = _draggingNode;
+        _didPan = false;
 
-        if (_draggingNode is null)
+        if (_draggingNode is not null)
         {
-            _selectedItemId = null;
+            _selectedNode = _draggingNode;
+            if (_draggingNode.Kind is GraphNodeKind.Note or GraphNodeKind.Task)
+            {
+                _selectedItemId = _draggingNode.EntityId;
+                ItemSelected?.Invoke(this, _draggingNode.EntityId);
+            }
+            else
+            {
+                _selectedItemId = null;
+            }
+            _canvas.Invalidate();
         }
-        else if (_draggingNode.Kind is GraphNodeKind.Note or GraphNodeKind.Task)
-        {
-            _selectedItemId = _draggingNode.EntityId;
-            ItemSelected?.Invoke(this, _draggingNode.EntityId);
-        }
-        else
-        {
-            _selectedItemId = null;
-        }
-
-        _canvas.Invalidate();
     }
 
     private void OnCanvasMouseMove(object? sender, MouseEventArgs e)
@@ -1111,6 +1111,12 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
 
         if (_isPanning)
         {
+            if (!_didPan && (Math.Abs(e.X - _mouseDownPoint.X) > 4 || Math.Abs(e.Y - _mouseDownPoint.Y) > 4))
+            {
+                _didPan = true;
+                _canvas.Cursor = Cursors.SizeAll;
+            }
+
             _pan.X += e.X - _lastMouse.X;
             _pan.Y += e.Y - _lastMouse.Y;
             _lastMouse = e.Location;
@@ -1128,8 +1134,21 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
 
     private void OnCanvasMouseUp(object? sender, MouseEventArgs e)
     {
+        var wasEmptyClick = _isPanning && !_didPan;
         _draggingNode = null;
         _isPanning = false;
+        _didPan = false;
+        if (_canvas.Cursor != Cursors.Default)
+        {
+            _canvas.Cursor = Cursors.Default;
+        }
+
+        if (wasEmptyClick && (_selectedNode is not null || _selectedItemId.HasValue))
+        {
+            _selectedNode = null;
+            _selectedItemId = null;
+            _canvas.Invalidate();
+        }
     }
 
     private void OnCanvasMouseWheel(object? sender, MouseEventArgs e)
