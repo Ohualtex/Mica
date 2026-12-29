@@ -9,6 +9,14 @@ using Mica.WinForms.Infrastructure;
 
 namespace Mica.WinForms.Views;
 
+public sealed record GraphNodeLinkRequest(
+    string SourceKind,
+    Guid SourceId,
+    string SourceLabel,
+    string TargetKind,
+    Guid TargetId,
+    string TargetLabel);
+
 /// <summary>
 /// Interactive Obsidian-style relational graph visualizing Spaces, Notes/Tasks, linked Code Files, and semantic edges.
 /// </summary>
@@ -193,6 +201,8 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         _canvas.MouseUp += OnCanvasMouseUp;
         _canvas.MouseWheel += OnCanvasMouseWheel;
         _canvas.DoubleClick += OnCanvasDoubleClick;
+        _canvas.TabStop = true;
+        _canvas.KeyDown += OnCanvasKeyDown;
         _canvas.Resize += (_, _) =>
         {
             if (!_hasFittedOnce && _canvas.Width > 200 && _canvas.Height > 200 && _nodes.Count > 0)
@@ -216,6 +226,10 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
     public event EventHandler<Guid>? ItemActivated;
     public event EventHandler<Guid>? SpaceActivated;
     public event EventHandler<string>? FileOpenRequested;
+    public event EventHandler<Guid>? ItemDeleteRequested;
+    public event EventHandler<Guid>? SpaceDeleteRequested;
+    public event EventHandler<Guid>? FileLinkRemoveRequested;
+    public event EventHandler<GraphNodeLinkRequest>? QuickLinkRequested;
 
     public void BindWorkspaceGraph(
         IReadOnlyList<Space> spaces,
@@ -291,7 +305,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         _txtFilter.Properties.NullValuePrompt = _loc?.GetString("Graph.FilterPlaceholder") ?? "Filter nodes...";
         _lblHint.Text = _editMode
             ? (tr ? "Düzenleme Modu: Düğümleri istediğin yere sürükle, ardından Kaydet (✓) ikonuna tıkla" : "Edit Mode: Drag nodes to arrange, then click Save (✓)")
-            : (tr ? "Sürükle: Taşı/Kaydır  •  Tekerlek: Yakınlaştır  •  Çift tık: Aç" : "Drag: Move/Pan  •  Wheel: Zoom  •  Double-click: Open");
+            : (tr ? "Sürükle: Taşı/Kaydır  •  Sağ tık: Bağla / Sil  •  Çift tık: Aç" : "Drag: Move/Pan  •  Right-click: Link / Delete  •  Double-click: Open");
 
         if (_theme is not null)
         {
@@ -1042,6 +1056,13 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
 
     private void OnCanvasMouseDown(object? sender, MouseEventArgs e)
     {
+        _canvas.Focus();
+        if (e.Button == MouseButtons.Right)
+        {
+            ShowNodeContextMenu(e.Location);
+            return;
+        }
+
         if (e.Button != MouseButtons.Left)
         {
             return;
@@ -1177,6 +1198,102 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                 break;
             case GraphNodeKind.FileLink when !string.IsNullOrWhiteSpace(hit.FilePath):
                 FileOpenRequested?.Invoke(this, hit.FilePath);
+                break;
+        }
+    }
+
+    private void OnCanvasKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.KeyCode == Keys.Delete && _selectedNode is not null)
+        {
+            RequestDeleteNode(_selectedNode);
+            e.Handled = true;
+        }
+    }
+
+    private void ShowNodeContextMenu(Point location)
+    {
+        var hit = HitTestNode(location);
+        if (hit is null)
+        {
+            return;
+        }
+
+        var tr = _loc?.CurrentLanguage == "tr";
+        var menu = new ContextMenuStrip();
+
+        // If another node is already active/selected, offer 1-click relational linking!
+        var active = _selectedNode is not null && _nodes.Contains(_selectedNode) ? _selectedNode : null;
+        if (active is not null && active != hit && CanQuickLink(active.Kind, hit.Kind))
+        {
+            var linkCaption = (active.Kind, hit.Kind) switch
+            {
+                (GraphNodeKind.Space, GraphNodeKind.Note or GraphNodeKind.Task) =>
+                    tr ? $"'{hit.Label}' → '{active.Label}' Alanına Ekle" : $"Assign '{hit.Label}' to '{active.Label}'",
+                (GraphNodeKind.Note or GraphNodeKind.Task, GraphNodeKind.Space) =>
+                    tr ? $"'{active.Label}' → '{hit.Label}' Alanına Ekle" : $"Assign '{active.Label}' to '{hit.Label}'",
+                _ => tr ? $"İlişki Kur: '{active.Label}' → '{hit.Label}'" : $"Link: '{active.Label}' → '{hit.Label}'"
+            };
+
+            menu.Items.Add(linkCaption, null, (_, _) =>
+            {
+                QuickLinkRequested?.Invoke(this, new GraphNodeLinkRequest(
+                    active.Kind.ToString(), active.EntityId, active.Label,
+                    hit.Kind.ToString(), hit.EntityId, hit.Label));
+            });
+            menu.Items.Add(new ToolStripSeparator());
+        }
+
+        menu.Items.Add(tr ? $"Aç: {hit.Label}" : $"Open: {hit.Label}", null, (_, _) =>
+        {
+            switch (hit.Kind)
+            {
+                case GraphNodeKind.Note:
+                case GraphNodeKind.Task:
+                    ItemActivated?.Invoke(this, hit.EntityId);
+                    break;
+                case GraphNodeKind.Space:
+                    SpaceActivated?.Invoke(this, hit.EntityId);
+                    break;
+                case GraphNodeKind.FileLink when !string.IsNullOrWhiteSpace(hit.FilePath):
+                    FileOpenRequested?.Invoke(this, hit.FilePath);
+                    break;
+            }
+        });
+
+        var deleteCaption = hit.Kind switch
+        {
+            GraphNodeKind.FileLink => tr ? "Dosya Referansını Kaldır (Diskten Silinmez)" : "Unlink File Reference (Disk Untouched)",
+            GraphNodeKind.Space => tr ? "Alanı Sil (Miras Onayı)..." : "Delete Space (Inheritance)...",
+            _ => tr ? "Çöpe Taşı (Düğümü Sil)" : "Move to Trash (Delete Node)"
+        };
+
+        menu.Items.Add(deleteCaption, null, (_, _) => RequestDeleteNode(hit));
+        menu.Show(_canvas, location);
+    }
+
+    private static bool CanQuickLink(GraphNodeKind a, GraphNodeKind b)
+    {
+        if (a == GraphNodeKind.FileLink || b == GraphNodeKind.FileLink)
+        {
+            return false;
+        }
+        return true;
+    }
+
+    private void RequestDeleteNode(GraphNode node)
+    {
+        switch (node.Kind)
+        {
+            case GraphNodeKind.Note:
+            case GraphNodeKind.Task:
+                ItemDeleteRequested?.Invoke(this, node.EntityId);
+                break;
+            case GraphNodeKind.Space:
+                SpaceDeleteRequested?.Invoke(this, node.EntityId);
+                break;
+            case GraphNodeKind.FileLink:
+                FileLinkRemoveRequested?.Invoke(this, node.EntityId);
                 break;
         }
     }

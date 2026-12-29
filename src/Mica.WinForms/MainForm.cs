@@ -583,6 +583,10 @@ public sealed class MainForm : XtraForm
                 System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(path) { UseShellExecute = true });
             }
         };
+        _graphView.ItemDeleteRequested += async (_, itemId) => await DeleteItemAsync(itemId, permanent: false);
+        _graphView.SpaceDeleteRequested += async (_, spaceId) => await DeleteSpaceByIdAsync(spaceId);
+        _graphView.FileLinkRemoveRequested += async (_, linkId) => await RemoveFileLinkByIdAsync(linkId);
+        _graphView.QuickLinkRequested += async (_, req) => await HandleGraphQuickLinkAsync(req);
 
         _editorView.CreateNoteRequested += async (_, _) => await CreateNewItemAsync();
         _editorView.LinkFileRequested += async (_, _) => await LinkPhysicalFileAsync();
@@ -903,13 +907,23 @@ public sealed class MainForm : XtraForm
         try
         {
             Guid? lastItemId = null;
+            var attachToExisting = _selectedItemId;
             foreach (var path in paths)
             {
-                var link = await _context.FileLinkService.AttachPhysicalPathAsync(path, null, _activeSpaceId);
+                var link = await _context.FileLinkService.AttachPhysicalPathAsync(path, attachToExisting, _activeSpaceId);
                 lastItemId = link.WorkspaceItemId;
             }
 
-            if (lastItemId.HasValue)
+            if (_activeViewMode == WorkspaceViewMode.Graph || _activeViewMode == WorkspaceViewMode.Board || _activeViewMode == WorkspaceViewMode.Grid)
+            {
+                await RefreshWorkspaceAsync();
+                var tr = _context.Localization.CurrentLanguage == "tr";
+                ShowToast(
+                    tr ? "Dosya Bağlandı" : "File Linked",
+                    tr ? $"{paths.Length} dosya mevcut görünümde bağlandı." : $"Linked {paths.Length} file(s).",
+                    MicaGlyph.LinkFile);
+            }
+            else if (lastItemId.HasValue)
             {
                 await NavigateToItemAsync(lastItemId.Value, recordHistory: true);
             }
@@ -2193,6 +2207,82 @@ public sealed class MainForm : XtraForm
             await _context.SpaceService.RenameSpaceAsync(space.Id, dialog.SpaceName);
             await _context.SpaceService.UpdateAppearanceAsync(space.Id, dialog.SpaceDescription, space.ColorHex, space.IconKey);
             await RefreshWorkspaceAsync();
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowWarning(this, Text, ex.Message);
+        }
+    }
+
+    private async Task RemoveFileLinkByIdAsync(Guid linkId)
+    {
+        var tr = _context.Localization.CurrentLanguage == "tr";
+        var msg = tr
+            ? "Bu dosya referansı kaldırılsın mı?\n(Diskteki fiziksel dosya kesinlikle silinmez.)"
+            : "Remove this file link reference?\n(The physical file on disk will NOT be deleted.)";
+        if (!MicaDialogs.Confirm(this, tr ? "Dosya Bağlantısını Kaldır" : "Unlink File Reference", msg))
+        {
+            return;
+        }
+
+        try
+        {
+            await _context.FileLinkService.RemoveLinkAsync(linkId);
+            await RefreshWorkspaceAsync();
+            ShowToast(tr ? "Bağ Kaldırıldı" : "Link Removed", tr ? "Fiziksel dosya korundu." : "Physical file untouched.", MicaGlyph.Trash);
+        }
+        catch (Exception ex)
+        {
+            MicaDialogs.ShowError(this, Text, ex);
+        }
+    }
+
+    private async Task HandleGraphQuickLinkAsync(GraphNodeLinkRequest req)
+    {
+        var tr = _context.Localization.CurrentLanguage == "tr";
+        try
+        {
+            var srcIsSpace = req.SourceKind == "Space";
+            var tgtIsSpace = req.TargetKind == "Space";
+
+            if (srcIsSpace && !tgtIsSpace)
+            {
+                await _context.ItemService.AssignToSpaceAsync(req.TargetId, req.SourceId);
+                await RefreshWorkspaceAsync();
+                ShowToast(tr ? "Alana Eklendi" : "Assigned to Space", $"{req.TargetLabel} → {req.SourceLabel}", MicaGlyph.NewSpace);
+                return;
+            }
+
+            if (!srcIsSpace && tgtIsSpace)
+            {
+                await _context.ItemService.AssignToSpaceAsync(req.SourceId, req.TargetId);
+                await RefreshWorkspaceAsync();
+                ShowToast(tr ? "Alana Eklendi" : "Assigned to Space", $"{req.SourceLabel} → {req.TargetLabel}", MicaGlyph.NewSpace);
+                return;
+            }
+
+            using var dlg = new LinkRelationDialog(
+                [(req.TargetId, req.TargetLabel)],
+                tr ? $"İlişki Kur: {req.SourceLabel} → {req.TargetLabel}" : $"Link: {req.SourceLabel} → {req.TargetLabel}",
+                tr ? "Hedef" : "Target",
+                _context.Localization,
+                _context.Theme);
+            if (dlg.ShowDialog(this) != DialogResult.OK)
+            {
+                return;
+            }
+
+            if (srcIsSpace && tgtIsSpace)
+            {
+                await _context.SpaceService.AddSemanticRelationAsync(req.SourceId, req.TargetId, dlg.RelationLabel);
+            }
+            else
+            {
+                await _context.ItemService.AddRelationAsync(req.SourceId, req.TargetId, dlg.RelationLabel);
+            }
+
+            await RefreshWorkspaceAsync();
+            ShowToast(tr ? "İlişki Kuruldu" : "Relation Linked", $"{req.SourceLabel} → {req.TargetLabel}", MicaGlyph.Backlink);
         }
         catch (Exception ex)
         {

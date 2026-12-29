@@ -22,7 +22,22 @@ public sealed class ContextAndAiPanel : XtraUserControl
         Error
     }
 
-    private sealed record ChatMessage(ChatRole Role, string Text, DateTime TimestampLocal);
+    private sealed class ChatMessage
+    {
+        public ChatMessage(ChatRole role, string text, DateTime timestampLocal, IReadOnlyList<AiProposedAction>? proposedActions = null)
+        {
+            Role = role;
+            Text = text;
+            TimestampLocal = timestampLocal;
+            ProposedActions = proposedActions;
+        }
+
+        public ChatRole Role { get; }
+        public string Text { get; }
+        public DateTime TimestampLocal { get; }
+        public IReadOnlyList<AiProposedAction>? ProposedActions { get; }
+        public bool ActionsApplied { get; set; }
+    }
 
     private readonly WorkspaceShellContext _context;
     private readonly ToolTip _toolTip = new();
@@ -471,9 +486,9 @@ public sealed class ContextAndAiPanel : XtraUserControl
         });
     }
 
-    private void AppendMessage(ChatRole role, string text)
+    private void AppendMessage(ChatRole role, string text, IReadOnlyList<AiProposedAction>? proposedActions = null)
     {
-        _messages.Add(new ChatMessage(role, text.Trim(), DateTime.Now));
+        _messages.Add(new ChatMessage(role, text.Trim(), DateTime.Now, proposedActions));
         RebuildChatVisuals();
         ScrollToBottom();
     }
@@ -488,7 +503,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
             body += $"{Environment.NewLine}{Environment.NewLine}{relLabel}: {string.Join(", ", response.SuggestedRelations)}";
         }
 
-        AppendMessage(ChatRole.Assistant, body);
+        AppendMessage(ChatRole.Assistant, body, response.ProposedActions);
         PopulateSuggestedTags(response);
     }
 
@@ -864,6 +879,82 @@ public sealed class ContextAndAiPanel : XtraUserControl
         inner.Controls.Add(meta);
         inner.Controls.Add(bodyLbl);
 
+        if (msg.Role == ChatRole.Assistant && msg.ProposedActions is { Count: > 0 })
+        {
+            var actionBox = new MicaCardPanel
+            {
+                Width = contentWidth,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                CornerRadius = 7,
+                Padding = new Padding(8, 6, 8, 6),
+                Margin = new Padding(0, 2, 0, 6),
+                FillOverride = p.IsDark ? Color.FromArgb(34, 38, 56) : Color.FromArgb(241, 240, 255),
+                BorderOverride = Color.FromArgb(140, p.Accent)
+            };
+            actionBox.ApplyTheme(p);
+
+            var aStack = new FlowLayoutPanel
+            {
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                Dock = DockStyle.Fill,
+                Margin = new Padding(0),
+                Padding = new Padding(0)
+            };
+
+            var aTitle = new LabelControl
+            {
+                Text = tr ? "ONAYLI MICA AKSİYONU" : "CONFIRMED MICA ACTION",
+                AutoSizeMode = LabelAutoSizeMode.Horizontal,
+                Margin = new Padding(0, 0, 0, 3)
+            };
+            aTitle.Appearance.Font = new Font("Segoe UI Semibold", 7.25f);
+            aTitle.Appearance.ForeColor = p.Accent;
+            aTitle.Appearance.Options.UseFont = true;
+            aTitle.Appearance.Options.UseForeColor = true;
+            aStack.Controls.Add(aTitle);
+
+            foreach (var act in msg.ProposedActions)
+            {
+                var line = new LabelControl
+                {
+                    Text = $"• {act.Summary}",
+                    AutoSizeMode = LabelAutoSizeMode.Vertical,
+                    Width = Math.Max(150, contentWidth - 20),
+                    Margin = new Padding(0, 0, 0, 3)
+                };
+                line.Appearance.Font = new Font("Segoe UI", 8.25f);
+                line.Appearance.ForeColor = p.Text;
+                line.Appearance.TextOptions.WordWrap = DevExpress.Utils.WordWrap.Wrap;
+                line.Appearance.Options.UseFont = true;
+                line.Appearance.Options.UseForeColor = true;
+                line.Appearance.Options.UseTextOptions = true;
+                aStack.Controls.Add(line);
+            }
+
+            var btnApplyAction = new MicaButton
+            {
+                Text = msg.ActionsApplied
+                    ? (tr ? "✓ Uygulandı" : "✓ Applied")
+                    : (tr ? "▶ Onayla ve Uygula" : "▶ Approve & Apply"),
+                Size = new Size(138, 26),
+                Kind = msg.ActionsApplied ? MicaButtonKind.Secondary : MicaButtonKind.Primary,
+                CornerRadius = 6,
+                Font = new Font("Segoe UI Semibold", 8f),
+                Enabled = !msg.ActionsApplied,
+                Margin = new Padding(0, 3, 0, 0)
+            };
+            btnApplyAction.ApplyTheme(p);
+            btnApplyAction.Click += async (_, _) => await ExecuteProposedActionsAsync(msg);
+            aStack.Controls.Add(btnApplyAction);
+
+            actionBox.Controls.Add(aStack);
+            inner.Controls.Add(actionBox);
+        }
+
         if (msg.Role == ChatRole.Assistant)
         {
             var actions = new FlowLayoutPanel
@@ -960,6 +1051,181 @@ public sealed class ContextAndAiPanel : XtraUserControl
         lbl.Appearance.Options.UseTextOptions = true;
         card.Controls.Add(lbl);
         return card;
+    }
+
+    private async Task ExecuteProposedActionsAsync(ChatMessage msg)
+    {
+        if (msg.ProposedActions is null || msg.ProposedActions.Count == 0 || msg.ActionsApplied)
+        {
+            return;
+        }
+
+        var tr = _context.Localization.CurrentLanguage == "tr";
+        var needsWrite = msg.ProposedActions.Any(a => !string.Equals(a.ActionType, "verify_links", StringComparison.OrdinalIgnoreCase));
+        if (needsWrite && !WorkspaceSandboxGuard.CanWriteWorkspace(_context.Preferences.PermissionLevel))
+        {
+            MicaDialogs.ShowWarning(
+                this,
+                _context.Localization.GetString("Ai.PanelTitle"),
+                tr
+                    ? "Salt Okunur (ReadOnly) güvenlik politikası aktif. AI aksiyonlarını uygulamak için Ayarlar → Yapay Zeka yetki düzeyini 'Onaylı DB' yap."
+                    : "Read-Only security policy is active. Change Permission Level in Settings → AI to apply workspace actions.");
+            return;
+        }
+
+        var results = new List<string>();
+        try
+        {
+            var allSpaces = await _context.Spaces.ListAllAsync();
+            var allItems = await _context.Items.ListAllAsync();
+
+            foreach (var act in msg.ProposedActions)
+            {
+                string GetP(string k) => act.Parameters.TryGetValue(k, out var v) ? v.Trim() : string.Empty;
+
+                switch (act.ActionType.ToLowerInvariant())
+                {
+                    case "create_note":
+                    {
+                        var title = GetP("title");
+                        if (string.IsNullOrWhiteSpace(title)) title = tr ? "Yeni AI Notu" : "New AI Note";
+                        var body = GetP("body");
+                        var spName = GetP("space");
+                        var sp = string.IsNullOrWhiteSpace(spName)
+                            ? null
+                            : allSpaces.FirstOrDefault(s => s.Name.Contains(spName, StringComparison.OrdinalIgnoreCase));
+                        var created = await _context.ItemService.CreateItemAsync(title, body, sp?.Id ?? _activeSpaceId);
+                        allItems = await _context.Items.ListAllAsync();
+                        results.Add(tr ? $"Not oluşturuldu: {created.Title}" : $"Created note: {created.Title}");
+                        break;
+                    }
+                    case "create_task":
+                    {
+                        var title = GetP("title");
+                        if (string.IsNullOrWhiteSpace(title)) title = tr ? "Yeni AI Görevi" : "New AI Task";
+                        var body = GetP("body");
+                        var spName = GetP("space");
+                        var sp = string.IsNullOrWhiteSpace(spName)
+                            ? null
+                            : allSpaces.FirstOrDefault(s => s.Name.Contains(spName, StringComparison.OrdinalIgnoreCase));
+                        var prio = Enum.TryParse<WorkTaskPriority>(GetP("priority"), true, out var pr) ? pr : WorkTaskPriority.Medium;
+                        var created = await _context.ItemService.CreateItemAsync(title, body, sp?.Id ?? _activeSpaceId);
+                        await _context.ItemService.ConfigureTaskAsync(created.Id, true, WorkTaskStatus.Todo, prio, null);
+                        allItems = await _context.Items.ListAllAsync();
+                        results.Add(tr ? $"Kanban görevi oluşturuldu: {created.Title} [{prio}]" : $"Created task: {created.Title} [{prio}]");
+                        break;
+                    }
+                    case "create_space":
+                    {
+                        var name = GetP("name");
+                        if (string.IsNullOrWhiteSpace(name)) break;
+                        var parentName = GetP("parentSpace");
+                        var parent = string.IsNullOrWhiteSpace(parentName)
+                            ? null
+                            : allSpaces.FirstOrDefault(s => s.Name.Contains(parentName, StringComparison.OrdinalIgnoreCase));
+                        var sp = await _context.SpaceService.CreateSpaceAsync(name, parent?.Id);
+                        allSpaces = await _context.Spaces.ListAllAsync();
+                        results.Add(tr ? $"Alan oluşturuldu: {sp.Name}" : $"Created space: {sp.Name}");
+                        break;
+                    }
+                    case "add_relation":
+                    {
+                        var srcTitle = GetP("sourceTitle");
+                        var tgtTitle = GetP("targetTitle");
+                        var label = GetP("label");
+                        if (string.IsNullOrWhiteSpace(label)) label = "related";
+                        var src = string.IsNullOrWhiteSpace(srcTitle)
+                            ? _selectedItem
+                            : allItems.FirstOrDefault(i => i.Title.Contains(srcTitle, StringComparison.OrdinalIgnoreCase));
+                        var tgt = allItems.FirstOrDefault(i => i.Title.Contains(tgtTitle, StringComparison.OrdinalIgnoreCase));
+                        if (src is null || tgt is null || src.Id == tgt.Id)
+                        {
+                            results.Add(tr ? $"İlişki için hedef not bulunamadı: '{srcTitle}' → '{tgtTitle}'" : $"Relation targets not found: '{srcTitle}' -> '{tgtTitle}'");
+                            break;
+                        }
+                        await _context.ItemService.AddRelationAsync(src.Id, tgt.Id, label);
+                        results.Add(tr ? $"İlişki kuruldu: {src.Title} → [{label}] → {tgt.Title}" : $"Linked: {src.Title} -> [{label}] -> {tgt.Title}");
+                        break;
+                    }
+                    case "add_tag":
+                    {
+                        var itemTitle = GetP("itemTitle");
+                        var tag = GetP("tag").TrimStart('#');
+                        var target = string.IsNullOrWhiteSpace(itemTitle)
+                            ? _selectedItem
+                            : allItems.FirstOrDefault(i => i.Title.Contains(itemTitle, StringComparison.OrdinalIgnoreCase));
+                        if (target is not null && !string.IsNullOrWhiteSpace(tag))
+                        {
+                            await _context.ItemService.AddTagAsync(target.Id, tag);
+                            results.Add(tr ? $"Etiket eklendi: #{tag} → {target.Title}" : $"Added tag #{tag} to {target.Title}");
+                        }
+                        break;
+                    }
+                    case "assign_space":
+                    {
+                        var itemTitle = GetP("itemTitle");
+                        var spName = GetP("spaceName");
+                        var target = string.IsNullOrWhiteSpace(itemTitle)
+                            ? _selectedItem
+                            : allItems.FirstOrDefault(i => i.Title.Contains(itemTitle, StringComparison.OrdinalIgnoreCase));
+                        var sp = allSpaces.FirstOrDefault(s => s.Name.Contains(spName, StringComparison.OrdinalIgnoreCase));
+                        if (target is not null && sp is not null)
+                        {
+                            await _context.ItemService.AssignToSpaceAsync(target.Id, sp.Id);
+                            results.Add(tr ? $"Alana eklendi: {target.Title} → {sp.Name}" : $"Assigned {target.Title} to {sp.Name}");
+                        }
+                        break;
+                    }
+                    case "link_file":
+                    {
+                        var itemTitle = GetP("itemTitle");
+                        var path = GetP("path");
+                        var hint = GetP("fileNameHint");
+                        var target = string.IsNullOrWhiteSpace(itemTitle)
+                            ? _selectedItem
+                            : allItems.FirstOrDefault(i => i.Title.Contains(itemTitle, StringComparison.OrdinalIgnoreCase));
+
+                        if (string.IsNullOrWhiteSpace(path) || (!File.Exists(path) && !Directory.Exists(path)))
+                        {
+                            using var dlg = new OpenFileDialog
+                            {
+                                Title = tr
+                                    ? $"Bağlanacak dosyayı seç ({target?.Title ?? "Aktif Not"})"
+                                    : $"Select file to link ({target?.Title ?? "Active Note"})",
+                                FileName = hint
+                            };
+                            if (dlg.ShowDialog(this) != DialogResult.OK)
+                            {
+                                results.Add(tr ? "Dosya seçimi iptal edildi." : "File selection cancelled.");
+                                break;
+                            }
+                            path = dlg.FileName;
+                        }
+
+                        var linked = await _context.FileLinkService.AttachPhysicalPathAsync(path, target?.Id, _activeSpaceId);
+                        results.Add(tr ? $"Dosya bağlandı: {linked.DisplayName} → {target?.Title ?? "Yeni Öğe"}" : $"Linked file: {linked.DisplayName}");
+                        break;
+                    }
+                    case "verify_links":
+                    {
+                        var detached = await _context.FileLinkService.VerifyAllLinksAsync();
+                        results.Add(tr ? $"Dosya bağları doğrulandı. Kopuk bağ sayısı: {detached}." : $"Verified links. Detached: {detached}.");
+                        break;
+                    }
+                }
+            }
+
+            msg.ActionsApplied = true;
+            if (results.Count > 0)
+            {
+                AppendMessage(ChatRole.Assistant, (tr ? "✓ Uygulanan işlemler:\n" : "✓ Applied actions:\n") + string.Join("\n", results.Select(r => "• " + r)));
+            }
+            WorkspaceMutated?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception ex)
+        {
+            AppendMessage(ChatRole.Error, ex.Message);
+        }
     }
 
     private void ScrollToBottom()

@@ -291,7 +291,7 @@ public sealed class LeftContextPanel : XtraUserControl
 {
     private sealed record SpaceChoice(Guid Id, string Name) { public override string ToString() => Name; }
     private sealed record LinkDisplay(FileLink Link, string StatusLabel, bool IsDetached) { public override string ToString() => Link.DisplayName; }
-    private sealed record RelationDisplay(Guid TargetId, string Arrow, string Label, string TargetName) { public override string ToString() => TargetName; }
+    private sealed record RelationDisplay(Guid SourceId, Guid TargetId, Guid NavTargetId, string Arrow, string Label, string TargetName) { public override string ToString() => TargetName; }
     private sealed record ActivityLogDisplay(DateTime LocalTime, AuditActionType ActionType, string Summary) { public override string ToString() => Summary; }
 
     private readonly WorkspaceShellContext _context;
@@ -324,11 +324,13 @@ public sealed class LeftContextPanel : XtraUserControl
     private readonly MicaIconButton _btnOpenFile;
     private readonly MicaIconButton _btnRelinkFile;
     private readonly MicaIconButton _btnVerifyLinks;
+    private readonly MicaIconButton _btnRemoveFile;
 
     private readonly LabelControl _lblRelationsCap;
     private readonly LabelControl _lblRelationsEmpty;
     private readonly ListBoxControl _lstRelations;
     private readonly MicaIconButton _btnAddRelation;
+    private readonly MicaIconButton _btnRemoveRelation;
 
     private readonly LabelControl _lblActivityHint;
     private readonly ListBoxControl _lstLogs;
@@ -435,10 +437,12 @@ public sealed class LeftContextPanel : XtraUserControl
         _btnOpenFile = CreateIcon(MicaGlyph.OpenExternal);
         _btnRelinkFile = CreateIcon(MicaGlyph.WikiLink);
         _btnVerifyLinks = CreateIcon(MicaGlyph.VerifyLinks);
+        _btnRemoveFile = CreateIcon(MicaGlyph.Trash);
         _btnAttachFile.Click += async (_, _) => await AttachFileAsync();
         _btnOpenFile.Click += (_, _) => OpenSelectedFile();
         _btnRelinkFile.Click += async (_, _) => await RelinkSelectedFileAsync();
         _btnVerifyLinks.Click += async (_, _) => await VerifyLinksAsync();
+        _btnRemoveFile.Click += async (_, _) => await RemoveSelectedFileLinkAsync();
 
         var filesHost = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 6) };
         _lstFiles = new ListBoxControl { Dock = DockStyle.Fill, ItemHeight = 30, BorderStyle = BorderStyles.NoBorder };
@@ -454,7 +458,9 @@ public sealed class LeftContextPanel : XtraUserControl
         // Relations section
         _lblRelationsCap = CreateCap();
         _btnAddRelation = CreateIcon(MicaGlyph.Backlink);
+        _btnRemoveRelation = CreateIcon(MicaGlyph.Trash);
         _btnAddRelation.Click += async (_, _) => await AddRelationAsync();
+        _btnRemoveRelation.Click += async (_, _) => await RemoveSelectedRelationAsync();
 
         var relsHost = new Panel { Dock = DockStyle.Fill, Margin = new Padding(0, 2, 0, 2) };
         _lstRelations = new ListBoxControl { Dock = DockStyle.Fill, ItemHeight = 32, BorderStyle = BorderStyles.NoBorder };
@@ -463,7 +469,7 @@ public sealed class LeftContextPanel : XtraUserControl
         {
             if (_lstRelations.SelectedItem is RelationDisplay rel)
             {
-                ItemNavigationRequested?.Invoke(this, rel.TargetId);
+                ItemNavigationRequested?.Invoke(this, rel.NavTargetId);
             }
         };
         _lblRelationsEmpty = CreateEmptyHint();
@@ -475,10 +481,10 @@ public sealed class LeftContextPanel : XtraUserControl
         ctxLayout.Controls.Add(spacesHost, 0, 1);
         ctxLayout.Controls.Add(spacePickerRow, 0, 2);
         ctxLayout.Controls.Add(_divSpaces, 0, 3);
-        ctxLayout.Controls.Add(BuildHeader(_lblFilesCap, _btnAttachFile, _btnOpenFile, _btnRelinkFile, _btnVerifyLinks), 0, 4);
+        ctxLayout.Controls.Add(BuildHeader(_lblFilesCap, _btnAttachFile, _btnOpenFile, _btnRelinkFile, _btnVerifyLinks, _btnRemoveFile), 0, 4);
         ctxLayout.Controls.Add(filesHost, 0, 5);
         ctxLayout.Controls.Add(_divFiles, 0, 6);
-        ctxLayout.Controls.Add(BuildHeader(_lblRelationsCap, _btnAddRelation), 0, 7);
+        ctxLayout.Controls.Add(BuildHeader(_lblRelationsCap, _btnAddRelation, _btnRemoveRelation), 0, 7);
         ctxLayout.Controls.Add(relsHost, 0, 8);
         _contextPage.Controls.Add(ctxLayout);
 
@@ -563,7 +569,7 @@ public sealed class LeftContextPanel : XtraUserControl
         theme.StyleListBox(_lstRelations, p.Sidebar);
         theme.StyleListBox(_lstLogs, p.Sidebar);
 
-        foreach (var btn in new[] { _btnAssignSpace, _btnRemoveSpace, _btnAttachFile, _btnOpenFile, _btnRelinkFile, _btnVerifyLinks, _btnAddRelation })
+        foreach (var btn in new[] { _btnAssignSpace, _btnRemoveSpace, _btnAttachFile, _btnOpenFile, _btnRelinkFile, _btnVerifyLinks, _btnRemoveFile, _btnAddRelation, _btnRemoveRelation })
         {
             btn.ApplyTheme(p);
         }
@@ -591,7 +597,9 @@ public sealed class LeftContextPanel : XtraUserControl
         _toolTip.SetToolTip(_btnOpenFile, loc.GetString("Action.OpenFile"));
         _toolTip.SetToolTip(_btnRelinkFile, loc.GetString("Action.Relink"));
         _toolTip.SetToolTip(_btnVerifyLinks, loc.GetString("Action.VerifyLinks"));
+        _toolTip.SetToolTip(_btnRemoveFile, tr ? "Dosya Bağlantısını Kaldır (Diskteki dosya silinmez)" : "Unlink File Reference (disk file stays intact)");
         _toolTip.SetToolTip(_btnAddRelation, loc.GetString("Panel.AddRelation"));
+        _toolTip.SetToolTip(_btnRemoveRelation, tr ? "Seçili İlişkiyi Kaldır" : "Remove Selected Relation");
 
         var p = _context.Theme.Current;
         _btnTabContext.ApplyTheme(p);
@@ -645,12 +653,12 @@ public sealed class LeftContextPanel : XtraUserControl
 
             foreach (var r in selectedItem.OutgoingRelations)
             {
-                _lstRelations.Items.Add(new RelationDisplay(r.TargetItemId, "→", r.RelationLabel, r.TargetItem?.Title ?? r.TargetItemId.ToString()));
+                _lstRelations.Items.Add(new RelationDisplay(r.SourceItemId, r.TargetItemId, r.TargetItemId, "→", r.RelationLabel, r.TargetItem?.Title ?? r.TargetItemId.ToString()));
             }
 
             foreach (var r in selectedItem.IncomingRelations)
             {
-                _lstRelations.Items.Add(new RelationDisplay(r.SourceItemId, "←", r.RelationLabel, r.SourceItem?.Title ?? r.SourceItemId.ToString()));
+                _lstRelations.Items.Add(new RelationDisplay(r.SourceItemId, r.TargetItemId, r.SourceItemId, "←", r.RelationLabel, r.SourceItem?.Title ?? r.SourceItemId.ToString()));
             }
         }
 
@@ -669,7 +677,9 @@ public sealed class LeftContextPanel : XtraUserControl
         _btnAssignSpace.Enabled = hasItem;
         _btnRemoveSpace.Enabled = hasItem && _lstSpaces.Items.Count > 0;
         _btnAttachFile.Enabled = hasItem;
+        _btnRemoveFile.Enabled = hasItem && _lstFiles.Items.Count > 0;
         _btnAddRelation.Enabled = hasItem;
+        _btnRemoveRelation.Enabled = hasItem && _lstRelations.Items.Count > 0;
         _cmbSpaces.Enabled = hasItem;
     }
 
@@ -946,6 +956,30 @@ public sealed class LeftContextPanel : XtraUserControl
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         try { await _context.ItemService.AddRelationAsync(_selectedItem.Id, dlg.TargetId, dlg.RelationLabel); WorkspaceMutated?.Invoke(this, EventArgs.Empty); }
         catch (Exception ex) { MicaDialogs.ShowWarning(this, Text, ex.Message); }
+    }
+
+    private async Task RemoveSelectedFileLinkAsync()
+    {
+        if (_lstFiles.SelectedItem is not LinkDisplay display) return;
+        var tr = _context.Localization.CurrentLanguage == "tr";
+        var msg = tr
+            ? $"'{display.Link.DisplayName}' dosya referansı kaldırılsın mı?\n(Diskteki fiziksel dosya kesinlikle silinmez.)"
+            : $"Remove file link reference '{display.Link.DisplayName}'?\n(The physical file on disk will NOT be deleted.)";
+        if (!MicaDialogs.Confirm(this, tr ? "Dosya Bağlantısını Kaldır" : "Unlink File Reference", msg)) return;
+        try { await _context.FileLinkService.RemoveLinkAsync(display.Link.Id); WorkspaceMutated?.Invoke(this, EventArgs.Empty); }
+        catch (Exception ex) { MicaDialogs.ShowError(this, Text, ex); }
+    }
+
+    private async Task RemoveSelectedRelationAsync()
+    {
+        if (_lstRelations.SelectedItem is not RelationDisplay rel) return;
+        var tr = _context.Localization.CurrentLanguage == "tr";
+        var msg = tr
+            ? $"'{rel.TargetName}' ({rel.Label}) ilişkisi kaldırılsın mı?"
+            : $"Remove relation '{rel.TargetName}' ({rel.Label})?";
+        if (!MicaDialogs.Confirm(this, tr ? "İlişkiyi Kaldır" : "Remove Relation", msg)) return;
+        try { await _context.ItemService.RemoveRelationAsync(rel.SourceId, rel.TargetId, rel.Label); WorkspaceMutated?.Invoke(this, EventArgs.Empty); }
+        catch (Exception ex) { MicaDialogs.ShowError(this, Text, ex); }
     }
 
     private static LabelControl CreateCap()

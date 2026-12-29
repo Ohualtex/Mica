@@ -158,4 +158,19 @@ public sealed class FileLinkService
         await _unitOfWork.SaveChangesAsync(ct);
         return link;
     }
+
+    /// <summary>
+    /// Removes only the database reference link; the physical file or folder on disk is never modified or deleted.
+    /// </summary>
+    public async Task RemoveLinkAsync(Guid linkId, CancellationToken ct = default)
+    {
+        var link = await _fileLinks.GetByIdAsync(linkId, ct)
+            ?? throw new EntityNotFoundException($"File link '{linkId}' was not found.");
+
+        _fileLinks.RemovePermanently(link);
+        await _logs.AddAsync(
+            new ActivityLog(AuditActionType.PermanentlyDeleted, nameof(FileLink), link.Id, $"Removed file reference '{link.DisplayName}' (disk file untouched)."),
+            ct);
+        await _unitOfWork.SaveChangesAsync(ct);
+    }
 }

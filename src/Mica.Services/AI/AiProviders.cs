@@ -38,33 +38,95 @@ public abstract class AiProviderBase : IAiProvider
         var systemInstruction = BuildSystemInstruction(request.TaskKind);
         var userMessage = BuildUserMessage(request);
 
-        try
-        {
-            using var httpRequest = BuildHttpRequest(request, systemInstruction, userMessage);
-            using var response = await _httpClient.SendAsync(httpRequest, ct);
-            var rawBody = await response.Content.ReadAsStringAsync(ct);
+        var candidateModels = BuildCandidateModels(request.ModelName);
+        Exception? lastTransient = null;
 
-            if (!response.IsSuccessStatusCode)
+        for (var attempt = 0; attempt < candidateModels.Count; attempt++)
+        {
+            var attemptReq = request with { ModelName = candidateModels[attempt] };
+            try
             {
-                throw new AiProviderException(
-                    $"{ProviderName} returned HTTP {(int)response.StatusCode}: {Truncate(rawBody, 240)}");
-            }
+                using var httpRequest = BuildHttpRequest(attemptReq, systemInstruction, userMessage);
+                using var response = await _httpClient.SendAsync(httpRequest, ct);
+                var rawBody = await response.Content.ReadAsStringAsync(ct);
 
-            var text = ExtractModelText(rawBody);
-            return ParseStructuredResponse(request.TaskKind, text);
+                var code = (int)response.StatusCode;
+                if ((code == 503 || code == 429 || code == 500) && attempt + 1 < candidateModels.Count)
+                {
+                    lastTransient = new AiProviderException(FormatFriendlyHttpError(ProviderName, code, rawBody));
+                    await Task.Delay(attempt == 0 ? 950 : 1600, ct);
+                    continue;
+                }
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new AiProviderException(FormatFriendlyHttpError(ProviderName, code, rawBody));
+                }
+
+                var text = ExtractModelText(rawBody);
+                return ParseStructuredResponse(request.TaskKind, text);
+            }
+            catch (AiProviderException)
+            {
+                throw;
+            }
+            catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+            {
+                lastTransient = new AiProviderException($"{ProviderName} isteği zaman aşımına uğradı / request timed out.", ex);
+                if (attempt + 1 < candidateModels.Count)
+                {
+                    await Task.Delay(800, ct);
+                    continue;
+                }
+
+                throw lastTransient;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or JsonException)
+            {
+                throw new AiProviderException($"{ProviderName} bağlantı hatası: {ex.Message}", ex);
+            }
         }
-        catch (AiProviderException)
+
+        throw lastTransient ?? new AiProviderException($"{ProviderName} şu an yanıt veremedi. Lütfen tekrar deneyin.");
+    }
+
+    protected virtual IReadOnlyList<string> BuildCandidateModels(string requestedModel)
+    {
+        var primary = string.IsNullOrWhiteSpace(requestedModel) ? DefaultModel : requestedModel.Trim();
+        if (ProviderKind == AiProviderKind.Gemini)
         {
-            throw;
+            var list = new List<string> { primary, primary };
+            foreach (var fb in new[] { "gemini-2.5-flash", "gemini-2.5-flash-lite" })
+            {
+                if (!string.Equals(primary, fb, StringComparison.OrdinalIgnoreCase))
+                {
+                    list.Add(fb);
+                }
+            }
+            return list;
         }
-        catch (TaskCanceledException ex) when (!ct.IsCancellationRequested)
+
+        return [primary, primary];
+    }
+
+    private static string FormatFriendlyHttpError(string providerName, int statusCode, string rawBody)
+    {
+        if (statusCode == 503)
         {
-            throw new AiProviderException($"{ProviderName} request timed out.", ex);
+            return $"{providerName} sunucusu şu an geçici olarak yoğun (HTTP 503). Otomatik yeniden denemeler tükendi; birkaç saniye sonra tekrar dene veya Ayarlar'dan alternatif model seç.";
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException)
+
+        if (statusCode == 429)
         {
-            throw new AiProviderException($"{ProviderName} communication failed: {ex.Message}", ex);
+            return $"{providerName} hız/kota sınırına ulaşıldı (HTTP 429). Kısa süre bekleyip tekrar dene.";
         }
+
+        if (statusCode == 401 || statusCode == 403)
+        {
+            return $"{providerName} API anahtarı geçersiz veya yetkisiz (HTTP {statusCode}). Ayarlar → Yapay Zeka bölümünden anahtarı kontrol et.";
+        }
+
+        return $"{providerName} HTTP {statusCode} hatası döndürdü: {Truncate(rawBody, 180)}";
     }
 
     protected abstract HttpRequestMessage BuildHttpRequest(
@@ -81,7 +143,25 @@ public abstract class AiProviderBase : IAiProvider
         AiTaskKind.SuggestMetadata =>
             "You are Mica's workspace organizer. Respond ONLY with valid JSON containing keys: \"summary\" (string), \"tags\" (array of 1-5 short tags), and \"relations\" (array of suggested target item titles or short relation phrases). Do not invent facts.",
         AiTaskKind.AskWorkspace =>
-            "You are Mica's intelligent workspace assistant. Answer using the provided workspace context, active note, open code file, and conversation history. Match the user's language, be concrete, and clearly note if something is not present in the workspace.",
+            """
+            You are Mica's intelligent workspace assistant. Match the user's language, be concise, concrete, and ground all answers in the provided workspace items, spaces, semantic relations, physical file links, active note, open code file, and conversation history.
+            Mica real UI shortcuts: Ctrl+N (New Note), Ctrl+O or Drag-and-Drop (Link physical file without copying), [[Note Title]] (Wiki-Link), Ctrl+K (Quick Switcher).
+            Mica real CLI commands (NEVER invent fake flags): mica status, mica spaces, mica list --tasks, mica new "Title" [--task] [--priority High|Medium|Low] [--space "Name"], mica link "C:\full\path" [--item "Title"], mica verify, mica export "Title".
+            When the user asks you to PERFORM an action inside Mica (create a note, create a task, create a space, link two notes/items, add a tag, assign an item to a space, link/attach a physical file to a note, or verify file links), write a brief helpful response AND append a fenced ```mica-action JSON block so the user can approve and execute it with one click:
+            ```mica-action
+            {"actions":[{"type":"create_note|create_task|create_space|add_relation|add_tag|assign_space|link_file|verify_links","summary":"Short human description","params":{"key":"value"}}]}
+            ```
+            Action parameter keys:
+            - create_note: title, body, space (optional)
+            - create_task: title, body (optional), priority (Low|Medium|High), space (optional)
+            - create_space: name, parentSpace (optional)
+            - add_relation: sourceTitle, targetTitle, label
+            - add_tag: itemTitle, tag
+            - assign_space: itemTitle, spaceName
+            - link_file: itemTitle, path (optional full path if known), fileNameHint (e.g. "panorama.png")
+            - verify_links: (no params needed)
+            Only include ```mica-action when the user actually asks to create, link, tag, verify, or modify something in Mica.
+            """,
         AiTaskKind.Rewrite =>
             "You are Mica's technical editor. Improve the structure, clarity, grammar, and Markdown formatting of the provided note while preserving all facts, wiki-links [[...]], and code blocks. Respond in the same language with clean Markdown ready to paste.",
         AiTaskKind.ExtractTasks =>
@@ -103,6 +183,12 @@ public abstract class AiProviderBase : IAiProvider
 
     private static AiResponse ParseStructuredResponse(AiTaskKind taskKind, string text)
     {
+        if (taskKind == AiTaskKind.AskWorkspace)
+        {
+            var (cleanText, actions) = ExtractProposedActions(text);
+            return new AiResponse(cleanText, Array.Empty<string>(), Array.Empty<string>(), null, actions);
+        }
+
         if (taskKind != AiTaskKind.SuggestMetadata && taskKind != AiTaskKind.ExtractTasks)
         {
             return new AiResponse(text.Trim(), Array.Empty<string>(), Array.Empty<string>());
@@ -126,6 +212,85 @@ public abstract class AiProviderBase : IAiProvider
         {
             return new AiResponse(text.Trim(), Array.Empty<string>(), Array.Empty<string>());
         }
+    }
+
+    private static (string CleanText, IReadOnlyList<AiProposedAction> Actions) ExtractProposedActions(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return (string.Empty, Array.Empty<AiProposedAction>());
+        }
+
+        const string marker = "```mica-action";
+        var startIdx = raw.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (startIdx < 0)
+        {
+            return (raw.Trim(), Array.Empty<AiProposedAction>());
+        }
+
+        var jsonStart = raw.IndexOf('\n', startIdx);
+        if (jsonStart < 0)
+        {
+            return (raw.Trim(), Array.Empty<AiProposedAction>());
+        }
+
+        var endIdx = raw.IndexOf("```", jsonStart + 1, StringComparison.Ordinal);
+        if (endIdx < 0)
+        {
+            return (raw.Trim(), Array.Empty<AiProposedAction>());
+        }
+
+        var json = raw.Substring(jsonStart + 1, endIdx - jsonStart - 1).Trim();
+        var visibleText = (raw[..startIdx] + raw[(endIdx + 3)..]).Trim();
+        var actions = new List<AiProposedAction>();
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.TryGetProperty("actions", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in arr.EnumerateArray())
+                {
+                    var type = el.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String
+                        ? t.GetString()?.Trim().ToLowerInvariant() ?? string.Empty
+                        : string.Empty;
+                    if (string.IsNullOrWhiteSpace(type))
+                    {
+                        continue;
+                    }
+
+                    var summary = el.TryGetProperty("summary", out var s) && s.ValueKind == JsonValueKind.String
+                        ? s.GetString()?.Trim() ?? type
+                        : type;
+
+                    var dict = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                    if (el.TryGetProperty("params", out var pObj) && pObj.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var prop in pObj.EnumerateObject())
+                        {
+                            if (prop.Value.ValueKind == JsonValueKind.String)
+                            {
+                                dict[prop.Name] = prop.Value.GetString() ?? string.Empty;
+                            }
+                            else if (prop.Value.ValueKind != JsonValueKind.Null)
+                            {
+                                dict[prop.Name] = prop.Value.ToString();
+                            }
+                        }
+                    }
+
+                    actions.Add(new AiProposedAction(type, summary, dict));
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            // Fall back gracefully if model emitted malformed JSON
+        }
+
+        return (string.IsNullOrWhiteSpace(visibleText) && actions.Count > 0
+            ? string.Join(Environment.NewLine, actions.Select(a => "• " + a.Summary))
+            : visibleText, actions);
     }
 
     private static IReadOnlyList<AiSuggestedTask> ReadSuggestedTasks(JsonElement root)
@@ -397,18 +562,73 @@ public sealed class AiAssistantService
         string? activeCodeFilePath = null,
         string? conversationHistory = null)
     {
+        var allDetailed = await _items.ListDetailedAllAsync(ct);
         var items = spaceId.HasValue
-            ? await _items.GetBySpaceIdAsync(spaceId.Value, ct)
-            : await _items.ListAllAsync(ct);
+            ? allDetailed.Where(i => i.SpaceItems.Any(si => si.SpaceId == spaceId.Value)).ToList()
+            : allDetailed.ToList();
 
         var contextBuilder = new StringBuilder();
+
+        // Spaces list
+        var distinctSpaces = allDetailed
+            .SelectMany(i => i.SpaceItems)
+            .Where(si => si.Space is not null)
+            .Select(si => si.Space!.Name)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderBy(n => n)
+            .ToList();
+        if (distinctSpaces.Count > 0)
+        {
+            contextBuilder.AppendLine("=== Workspace Spaces ===");
+            contextBuilder.AppendLine(string.Join(", ", distinctSpaces));
+            contextBuilder.AppendLine();
+        }
+
         contextBuilder.AppendLine("=== Workspace Items & Tasks ===");
-        foreach (var item in items.Take(30))
+        foreach (var item in items.Take(35))
         {
             var taskInfo = item.IsTaskEnabled
                 ? $" [Task: {item.TaskStatus}, Priority: {item.Priority}{(item.DueDateUtc.HasValue ? $", Due: {item.DueDateUtc:yyyy-MM-dd}" : string.Empty)}]"
                 : string.Empty;
-            contextBuilder.AppendLine($"- {item.Title}{taskInfo}: {item.GetSummaryPreview(220)}");
+            var spaceNames = item.SpaceItems.Where(si => si.Space is not null).Select(si => si.Space!.Name).ToList();
+            var spaceInfo = spaceNames.Count > 0 ? $" [Spaces: {string.Join(", ", spaceNames)}]" : string.Empty;
+            contextBuilder.AppendLine($"- {item.Title}{taskInfo}{spaceInfo}: {item.GetSummaryPreview(180)}");
+        }
+
+        // Semantic Relations across items
+        var itemTitleById = allDetailed.ToDictionary(i => i.Id, i => i.Title);
+        var relations = allDetailed
+            .SelectMany(i => i.OutgoingRelations.Select(r =>
+            {
+                var target = r.TargetItem?.Title ?? (itemTitleById.TryGetValue(r.TargetItemId, out var tt) ? tt : r.TargetItemId.ToString());
+                return $"- {i.Title} --[{r.RelationLabel}]--> {target}";
+            }))
+            .Take(50)
+            .ToList();
+        if (relations.Count > 0)
+        {
+            contextBuilder.AppendLine();
+            contextBuilder.AppendLine("=== Semantic Item Relations ===");
+            foreach (var rel in relations)
+            {
+                contextBuilder.AppendLine(rel);
+            }
+        }
+
+        // Physical File Links across items
+        var fileLinks = allDetailed
+            .SelectMany(i => i.FileLinks.Select(f =>
+                $"- {f.DisplayName} [{f.Status}] -> {f.OriginalPath} (linked to: {i.Title})"))
+            .Take(40)
+            .ToList();
+        if (fileLinks.Count > 0)
+        {
+            contextBuilder.AppendLine();
+            contextBuilder.AppendLine("=== Physical File Links (Non-Copying References) ===");
+            foreach (var fl in fileLinks)
+            {
+                contextBuilder.AppendLine(fl);
+            }
         }
 
         if (activeItemId.HasValue)

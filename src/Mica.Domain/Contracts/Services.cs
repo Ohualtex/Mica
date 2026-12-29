@@ -99,13 +99,22 @@ public sealed record AiSuggestedTask(
     string Description);
 
 /// <summary>
-/// Structured AI response containing generated answer and optional metadata/task suggestions.
+/// Represents a sandbox-checked workspace action proposed by the AI assistant (executed only after user approval).
+/// </summary>
+public sealed record AiProposedAction(
+    string ActionType,
+    string Summary,
+    IReadOnlyDictionary<string, string> Parameters);
+
+/// <summary>
+/// Structured AI response containing generated answer and optional metadata, task, or workspace action suggestions.
 /// </summary>
 public sealed record AiResponse(
     string Content,
     IReadOnlyList<string> SuggestedTags,
     IReadOnlyList<string> SuggestedRelations,
-    IReadOnlyList<AiSuggestedTask>? SuggestedTasks = null);
+    IReadOnlyList<AiSuggestedTask>? SuggestedTasks = null,
+    IReadOnlyList<AiProposedAction>? ProposedActions = null);
 
 /// <summary>
 /// Polymorphic contract for BYOK AI providers (e.g., Gemini, OpenAI-compatible).

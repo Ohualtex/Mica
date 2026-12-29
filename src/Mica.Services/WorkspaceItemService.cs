@@ -176,6 +176,15 @@ public sealed class WorkspaceItemService
         await _unitOfWork.SaveChangesAsync(ct);
     }
 
+    public async Task RemoveRelationAsync(Guid sourceItemId, Guid targetItemId, string label, CancellationToken ct = default)
+    {
+        var existing = await _relations.FindItemRelationAsync(sourceItemId, targetItemId, label, ct)
+            ?? throw new EntityNotFoundException("The specified semantic item relation was not found.");
+
+        _relations.RemoveItemRelation(existing);
+        await _unitOfWork.SaveChangesAsync(ct);
+    }
+
     public async Task SoftDeleteItemAsync(Guid itemId, CancellationToken ct = default)
     {
         var item = await RequireItemAsync(itemId, ct);
