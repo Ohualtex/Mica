@@ -612,24 +612,6 @@ public sealed class MainForm : XtraForm
         _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 340, Visible = false };
         _contextPanel = new ContextAndAiPanel(_context);
         _contextPanel.WorkspaceMutated += async (_, _) => await RefreshWorkspaceAsync();
-        _contextPanel.InsertIntoNoteRequested += (_, text) =>
-        {
-            _editorView.AppendTextToEditor(text);
-            ShowToast(_context.Localization.GetString("Ai.PanelTitle"), _context.Localization.CurrentLanguage == "tr" ? "AI yanıtı aktif nota eklendi." : "AI response appended to active note.", MicaGlyph.SparkleAi);
-        };
-        _contextPanel.CreateNoteFromAiRequested += async (_, payload) =>
-        {
-            try
-            {
-                var created = await _context.AiService.CreateNoteFromAiAsync(payload.Title, payload.Content, _activeSpaceId, _context.Preferences.PermissionLevel);
-                await NavigateToItemAsync(created.Id, recordHistory: true);
-                ShowToast(_context.Localization.GetString("Ai.PanelTitle"), created.Title, MicaGlyph.NewNote);
-            }
-            catch (Exception ex)
-            {
-                MicaDialogs.ShowWarning(this, _context.Localization.GetString("Ai.PanelTitle"), ex.Message);
-            }
-        };
         _rightInspectorHost.Controls.Add(_contextPanel);
 
         // Isolate workspace docking inside _workspaceBody so DevExpress BarManager dock controls never overlap _viewHost
@@ -1826,7 +1808,17 @@ public sealed class MainForm : XtraForm
             var enableTask = newStatus != WorkTaskStatus.None;
             await _context.ItemService.ConfigureTaskAsync(itemId, enableTask, newStatus, item.Priority, item.DueDateUtc);
             await RefreshWorkspaceAsync();
-            ShowToast("Kanban", $"{item.Title} -> {newStatus}", MicaGlyph.ViewBoard);
+            var tr = _context.Localization.CurrentLanguage == "tr";
+            var statusLbl = tr
+                ? newStatus switch
+                {
+                    WorkTaskStatus.Todo => "Yapılacak",
+                    WorkTaskStatus.InProgress => "Devam Ediyor",
+                    WorkTaskStatus.Done => "Tamamlandı",
+                    _ => "Notlar"
+                }
+                : newStatus.ToString();
+            ShowToast(tr ? "Görev Panosu" : "Kanban", $"{item.Title} → {statusLbl}", MicaGlyph.ViewBoard);
         }
         catch (Exception ex)
         {
@@ -1859,7 +1851,11 @@ public sealed class MainForm : XtraForm
         {
             var detached = await _context.FileLinkService.VerifyAllLinksAsync();
             await RefreshWorkspaceAsync();
-            ShowToast(_context.Localization.GetString("Action.VerifyLinks"), $"Verification complete. Detached links: {detached}.", MicaGlyph.VerifyLinks);
+            var tr = _context.Localization.CurrentLanguage == "tr";
+            ShowToast(
+                _context.Localization.GetString("Action.VerifyLinks"),
+                tr ? $"Doğrulama tamamlandı. Kopuk dosya bağı: {detached}." : $"Verification complete. Detached links: {detached}.",
+                MicaGlyph.VerifyLinks);
         }
         catch (Exception ex)
         {

@@ -258,8 +258,6 @@ public sealed class ContextAndAiPanel : XtraUserControl
     }
 
     public event EventHandler? WorkspaceMutated;
-    public event EventHandler<string>? InsertIntoNoteRequested;
-    public event EventHandler<(string Title, string Content)>? CreateNoteFromAiRequested;
 
     public void SetActiveFilePath(string? filePath)
     {
@@ -840,7 +838,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
             WrapContents = false,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Dock = DockStyle.Fill,
+            Dock = DockStyle.Top,
             Margin = new Padding(0),
             Padding = new Padding(0)
         };
@@ -870,7 +868,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
             AutoSizeMode = LabelAutoSizeMode.Vertical,
             Width = contentWidth,
             AllowHtmlString = isAssistant,
-            Margin = new Padding(0, 0, 0, 2)
+            Margin = new Padding(0, 0, 0, isAssistant && msg.ProposedActions is { Count: > 0 } ? 8 : 2)
         };
         bodyLbl.Appearance.Font = new Font("Segoe UI", 8.75f);
         bodyLbl.Appearance.ForeColor = isErr ? p.Danger : p.Text;
@@ -890,8 +888,8 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 CornerRadius = 7,
-                Padding = new Padding(8, 6, 8, 6),
-                Margin = new Padding(0, 4, 0, 2),
+                Padding = new Padding(9, 7, 9, 8),
+                Margin = new Padding(0, 2, 0, 2),
                 FillOverride = p.IsDark ? Color.FromArgb(34, 38, 56) : Color.FromArgb(241, 240, 255),
                 BorderOverride = Color.FromArgb(140, p.Accent)
             };
@@ -903,7 +901,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 WrapContents = false,
                 AutoSize = true,
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                Dock = DockStyle.Fill,
+                Dock = DockStyle.Top,
                 Margin = new Padding(0),
                 Padding = new Padding(0)
             };
@@ -1159,6 +1157,27 @@ public sealed class ContextAndAiPanel : XtraUserControl
                         var created = await _context.ItemService.CreateItemAsync(title, body, sp?.Id ?? _activeSpaceId);
                         allItems = await _context.Items.ListAllAsync();
                         results.Add(tr ? $"Not oluşturuldu: {created.Title}" : $"Created note: {created.Title}");
+                        break;
+                    }
+                    case "update_note":
+                    {
+                        var itemTitle = GetP("itemTitle");
+                        var appendBody = GetP("appendBody");
+                        var newBody = GetP("body");
+                        var target = string.IsNullOrWhiteSpace(itemTitle)
+                            ? _selectedItem
+                            : allItems.FirstOrDefault(i => i.Title.Contains(itemTitle, StringComparison.OrdinalIgnoreCase));
+                        if (target is null)
+                        {
+                            results.Add(tr ? $"Güncellenecek not bulunamadı: '{itemTitle}'" : $"Note to update not found: '{itemTitle}'");
+                            break;
+                        }
+                        var updatedContent = !string.IsNullOrWhiteSpace(appendBody)
+                            ? (string.IsNullOrWhiteSpace(target.ContentMarkdown) ? appendBody : $"{target.ContentMarkdown.TrimEnd()}\n\n{appendBody}")
+                            : newBody;
+                        await _context.ItemService.UpdateContentAsync(target.Id, target.Title, updatedContent);
+                        allItems = await _context.Items.ListAllAsync();
+                        results.Add(tr ? $"Not güncellendi: {target.Title}" : $"Updated note: {target.Title}");
                         break;
                     }
                     case "create_task":

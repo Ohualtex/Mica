@@ -107,7 +107,7 @@ public sealed class SpaceEditDialog : MicaDialogForm
         {
             if (string.IsNullOrWhiteSpace(_txtName.Text))
             {
-                MicaDialogs.ShowWarning(this, Text, "Space name cannot be empty.");
+                MicaDialogs.ShowWarning(this, Text, loc.CurrentLanguage == "tr" ? "Alan adı boş olamaz." : "Space name cannot be empty.");
                 return;
             }
 
@@ -212,14 +212,20 @@ public sealed class DeleteSpaceDialog : MicaDialogForm
         };
         impactCard.ApplyTheme(p);
 
+        var tr = loc.CurrentLanguage == "tr";
         var lblSummary = new LabelControl
         {
             AutoSizeMode = LabelAutoSizeMode.Vertical,
             Dock = DockStyle.Fill,
-            Text = $"• Direct child spaces to inherit: {preview.DirectChildSpaces.Count}\n" +
-                   $"• Solely owned items: {preview.SolelyOwnedItems.Count}\n" +
-                   $"• Multi-space shared items (other memberships preserved): {preview.SharedItems.Count}\n" +
-                   $"• Semantic space links to remove: {preview.SemanticRelations.Count}"
+            Text = tr
+                ? $"• Mirasla taşınacak doğrudan alt alanlar: {preview.DirectChildSpaces.Count}\n" +
+                  $"• Yalnızca bu alana bağlı öğeler: {preview.SolelyOwnedItems.Count}\n" +
+                  $"• Başka alanlara da üye öğeler (diğer bağlar korunur): {preview.SharedItems.Count}\n" +
+                  $"• Kaldırılacak anlamsal alan bağlantıları: {preview.SemanticRelations.Count}"
+                : $"• Direct child spaces to inherit: {preview.DirectChildSpaces.Count}\n" +
+                  $"• Solely owned items: {preview.SolelyOwnedItems.Count}\n" +
+                  $"• Multi-space shared items (other memberships preserved): {preview.SharedItems.Count}\n" +
+                  $"• Semantic space links to remove: {preview.SemanticRelations.Count}"
         };
         lblSummary.Appearance.ForeColor = p.Text;
         lblSummary.Appearance.Options.UseForeColor = true;
@@ -305,14 +311,14 @@ public sealed class DeleteSpaceDialog : MicaDialogForm
             var orphanAct = (_cmbOrphanAction.SelectedItem as EnumChoice<OrphanItemAction>)!.Value;
             if (orphanAct == OrphanItemAction.MoveToTargetSpace && _cmbOrphanTarget.SelectedItem is not SpaceChoice)
             {
-                MicaDialogs.ShowWarning(this, Text, "No target space available to move orphan items.");
+                MicaDialogs.ShowWarning(this, Text, tr ? "Tekil öğeleri taşımak için uygun hedef alan bulunamadı." : "No target space available to move orphan items.");
                 return;
             }
 
             var sharedAct = (_cmbSharedAction.SelectedItem as EnumChoice<SharedItemAction>)!.Value;
             if (sharedAct == SharedItemAction.ReassignToTargetSpace && _cmbSharedTarget.SelectedItem is not SpaceChoice)
             {
-                MicaDialogs.ShowWarning(this, Text, "No target space available to reassign shared items.");
+                MicaDialogs.ShowWarning(this, Text, tr ? "Paylaşılan öğeleri aktarmak için uygun hedef alan bulunamadı." : "No target space available to reassign shared items.");
                 return;
             }
 
@@ -477,7 +483,7 @@ public sealed class LinkRelationDialog : MicaDialogForm
         {
             if (_cmbTarget.SelectedItem is not TargetChoice || string.IsNullOrWhiteSpace(_txtLabel.Text))
             {
-                MicaDialogs.ShowWarning(this, Text, "Select a target and enter a relation label.");
+                MicaDialogs.ShowWarning(this, Text, loc.CurrentLanguage == "tr" ? "Bir hedef seçin ve ilişki etiketi girin." : "Select a target and enter a relation label.");
                 return;
             }
 
