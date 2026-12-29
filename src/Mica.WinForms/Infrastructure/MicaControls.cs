@@ -15,12 +15,74 @@ public static class MicaWindowChrome
     private const int DwmwaBorderColor = 34;
     private const int DwmwaCaptionColor = 35;
     private const int DwmwaTextColor = 36;
+    private const int WmSetIcon = 0x0080;
+    private const int IconSmall = 0;
+    private const int IconBig = 1;
+    private const uint ImageIcon = 1;
+    private const uint LrLoadFromFile = 0x0010;
+    private const int SmCxIcon = 11;
+    private const int SmCyIcon = 12;
+    private const int SmCxSmIcon = 49;
+    private const int SmCySmIcon = 50;
 
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
     [DllImport("uxtheme.dll", CharSet = CharSet.Unicode)]
     private static extern int SetWindowTheme(IntPtr hwnd, string? pszSubAppName, string? pszSubIdList);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr LoadImage(IntPtr hInst, string lpszName, uint uType, int cxDesired, int cyDesired, uint fuLoad);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int nIndex);
+
+    [DllImport("user32.dll")]
+    private static extern bool DestroyIcon(IntPtr hIcon);
+
+    public static (IntPtr SmallIcon, IntPtr BigIcon) ApplyTaskbarAndWindowIcons(Form form, string? iconPath)
+    {
+        if (!OperatingSystem.IsWindows() || !form.IsHandleCreated || string.IsNullOrWhiteSpace(iconPath) || !File.Exists(iconPath))
+        {
+            return (IntPtr.Zero, IntPtr.Zero);
+        }
+
+        try
+        {
+            var bigW = Math.Max(32, GetSystemMetrics(SmCxIcon));
+            var bigH = Math.Max(32, GetSystemMetrics(SmCyIcon));
+            var smW = Math.Max(16, GetSystemMetrics(SmCxSmIcon));
+            var smH = Math.Max(16, GetSystemMetrics(SmCySmIcon));
+
+            var hBig = LoadImage(IntPtr.Zero, iconPath, ImageIcon, bigW, bigH, LrLoadFromFile);
+            var hSmall = LoadImage(IntPtr.Zero, iconPath, ImageIcon, smW, smH, LrLoadFromFile);
+
+            if (hBig != IntPtr.Zero)
+            {
+                _ = SendMessage(form.Handle, WmSetIcon, (IntPtr)IconBig, hBig);
+            }
+
+            if (hSmall != IntPtr.Zero)
+            {
+                _ = SendMessage(form.Handle, WmSetIcon, (IntPtr)IconSmall, hSmall);
+            }
+
+            return (hSmall, hBig);
+        }
+        catch
+        {
+            return (IntPtr.Zero, IntPtr.Zero);
+        }
+    }
+
+    public static void ReleaseNativeIcons(IntPtr smallIcon, IntPtr bigIcon)
+    {
+        if (smallIcon != IntPtr.Zero) _ = DestroyIcon(smallIcon);
+        if (bigIcon != IntPtr.Zero) _ = DestroyIcon(bigIcon);
+    }
 
     public static void ApplyScrollbarTheme(Control control, bool isDark)
     {

@@ -146,19 +146,40 @@ public sealed class MainForm : XtraForm
     private Guid? _contextMenuSpaceId;
     private Guid? _draggingSpaceId;
     private Point _treeDragStart;
+    private IntPtr _nativeSmallIcon;
+    private IntPtr _nativeBigIcon;
 
     public MainForm(WorkspaceShellContext context)
     {
         _context = context;
 
-        Icon = WorkspaceShellContext.LoadAppIcon();
+        var appIcon = WorkspaceShellContext.LoadAppIcon();
+        if (appIcon is not null)
+        {
+            Icon = appIcon;
+            IconOptions.Icon = appIcon;
+            IconOptions.ShowIcon = true;
+        }
+        ShowIcon = true;
+        ShowInTaskbar = true;
         Size = new Size(1380, 840);
         MinimumSize = new Size(1000, 640);
         StartPosition = FormStartPosition.CenterScreen;
         AllowDrop = true;
         DragEnter += OnWorkspaceDragEnter;
         DragDrop += OnWorkspaceDragDrop;
-        HandleCreated += (_, _) => _context.Theme.ApplyWindowChrome(this);
+        HandleCreated += (_, _) =>
+        {
+            _context.Theme.ApplyWindowChrome(this);
+            MicaWindowChrome.ReleaseNativeIcons(_nativeSmallIcon, _nativeBigIcon);
+            (_nativeSmallIcon, _nativeBigIcon) = MicaWindowChrome.ApplyTaskbarAndWindowIcons(this, WorkspaceShellContext.ResolveAppIconPath());
+        };
+        FormClosed += (_, _) =>
+        {
+            MicaWindowChrome.ReleaseNativeIcons(_nativeSmallIcon, _nativeBigIcon);
+            _nativeSmallIcon = IntPtr.Zero;
+            _nativeBigIcon = IntPtr.Zero;
+        };
         FormClosing += (_, _) =>
         {
             _editorView?.FlushPendingSave();

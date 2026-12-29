@@ -326,7 +326,7 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
     private MicaThemeManager? _theme;
     private ILocalizationService? _loc;
     private bool _tasksOnly;
-    private bool _suppressSelection;
+    private Guid? _selectedItemId;
 
     public BoardViewControl()
     {
@@ -494,16 +494,24 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
                 : dateLabel;
         };
 
-        _tileView.FocusedRowChanged += (_, _) =>
+        _tileView.ItemClick += (_, e) =>
         {
-            if (_suppressSelection)
+            if (_tileView.GetRow(e.Item.RowHandle) is WorkspaceItemRow row)
             {
-                return;
-            }
-
-            if (_tileView.GetFocusedRow() is WorkspaceItemRow row)
-            {
+                _selectedItemId = row.Id;
+                _tileView.Invalidate();
                 ItemSelected?.Invoke(this, row.Id);
+            }
+        };
+
+        _grid.MouseDown += (_, e) =>
+        {
+            var hit = _tileView.CalcHitInfo(e.Location);
+            if (!hit.InItem && _selectedItemId.HasValue)
+            {
+                _selectedItemId = null;
+                _tileView.FocusedRowHandle = GridControl.InvalidRowHandle;
+                _tileView.Invalidate();
             }
         };
 
@@ -511,7 +519,19 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         {
             if (_tileView.GetRow(e.Item.RowHandle) is WorkspaceItemRow row)
             {
+                _selectedItemId = row.Id;
+                _tileView.Invalidate();
                 ItemActivated?.Invoke(this, row.Id);
+            }
+        };
+
+        VisibleChanged += (_, _) =>
+        {
+            if (Visible)
+            {
+                _selectedItemId = null;
+                _tileView.FocusedRowHandle = GridControl.InvalidRowHandle;
+                _tileView.Invalidate();
             }
         };
 
@@ -604,34 +624,23 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
 
     private void RebindFiltered(WorkspaceItem? selectedItem = null)
     {
-        _suppressSelection = true;
-        try
+        var filtered = _tasksOnly
+            ? _allRows.Where(r => r.IsTaskEnabled).ToList()
+            : _allRows;
+        _grid.DataSource = filtered;
+        _grid.ForceInitialize();
+        if (_selectedItemId.HasValue && filtered.All(r => r.Id != _selectedItemId.Value))
         {
-            var filtered = _tasksOnly
-                ? _allRows.Where(r => r.IsTaskEnabled).ToList()
-                : _allRows;
-            _grid.DataSource = filtered;
-            _grid.ForceInitialize();
-            if (selectedItem is not null)
-            {
-                var handle = _tileView.LocateByValue(nameof(WorkspaceItemRow.Id), selectedItem.Id);
-                if (handle >= 0)
-                {
-                    _tileView.FocusedRowHandle = handle;
-                }
-            }
-
-            UpdateStatsText();
+            _selectedItemId = null;
         }
-        finally
-        {
-            _suppressSelection = false;
-        }
+        _tileView.FocusedRowHandle = GridControl.InvalidRowHandle;
+        UpdateStatsText();
     }
 
     private void SetTasksFilter(bool tasksOnly)
     {
         _tasksOnly = tasksOnly;
+        _selectedItemId = null;
         _btnAllItems.IsActive = !tasksOnly;
         _btnTasksOnly.IsActive = tasksOnly;
         UpdateHeaderLabels();
@@ -748,17 +757,18 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
             g.FillPath(shadowBrush, shadowPath);
         }
 
-        var cardFill = e.IsFocused
+        var isSelected = _selectedItemId.HasValue && row.Id == _selectedItemId.Value;
+        var cardFill = isSelected
             ? (p.IsDark ? Color.FromArgb(40, 38, 58) : Color.FromArgb(245, 244, 255))
             : (p.IsDark ? p.Card : Color.White);
-        var cardBorder = e.IsFocused
+        var cardBorder = isSelected
             ? p.Accent
             : (p.IsDark ? p.Border : Color.FromArgb(218, 223, 235));
 
         using (var cardPath = RoundedDrawHelper.CreatePath(cardRect, 10f))
         {
             using var fillBrush = new SolidBrush(cardFill);
-            using var borderPen = new Pen(cardBorder, e.IsFocused ? 1.4f : 1f);
+            using var borderPen = new Pen(cardBorder, isSelected ? 1.4f : 1f);
             g.FillPath(fillBrush, cardPath);
             g.DrawPath(borderPen, cardPath);
         }

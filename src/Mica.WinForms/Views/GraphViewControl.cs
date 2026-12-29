@@ -807,17 +807,19 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
                 g.DrawLine(pen, p1, p2);
             }
 
-            if (!string.IsNullOrWhiteSpace(edge.Label) && (isHighlighted || (!hasFilter && activeNode is null)))
+            if (!string.IsNullOrWhiteSpace(edge.Label) && isHighlighted)
             {
                 var mx = (p1.X + p2.X) * 0.5f;
                 var my = (p1.Y + p2.Y) * 0.5f;
+                var sz = TextRenderer.MeasureText(edge.Label, edgeLabelFont, Size.Empty, TextFormatFlags.NoPadding);
+                var labelRect = new Rectangle((int)(mx - sz.Width * 0.5f), (int)(my - sz.Height * 0.5f) - 2, sz.Width + 4, sz.Height + 2);
                 TextRenderer.DrawText(
                     g,
                     edge.Label,
                     edgeLabelFont,
-                    new Point((int)mx - 20, (int)my - 8),
-                    Color.FromArgb(Math.Max(90, alpha), baseCol),
-                    TextFormatFlags.NoPrefix);
+                    labelRect,
+                    Color.FromArgb(245, baseCol),
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
         }
 
@@ -920,18 +922,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             placedLabels.Add(finalRect);
             _drawnLabelRects[node] = finalRect;
 
-            var textColor = dimmed ? Color.FromArgb(110, p.Muted) : p.Text;
-            using (var pillBg = new SolidBrush(Color.FromArgb(mustDraw ? 242 : 215, p.Canvas)))
-            using (var pillPath = RoundedDrawHelper.CreatePath(finalRect, 5f))
-            {
-                g.FillPath(pillBg, pillPath);
-                if (mustDraw)
-                {
-                    using var pillBorder = new Pen(Color.FromArgb(145, p.Accent), 1f);
-                    g.DrawPath(pillBorder, pillPath);
-                }
-            }
-
+            var textColor = dimmed ? Color.FromArgb(110, p.Muted) : (mustDraw ? p.Accent : p.Text);
             TextRenderer.DrawText(
                 g,
                 node.Label,

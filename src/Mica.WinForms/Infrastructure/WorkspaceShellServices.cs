@@ -151,12 +151,24 @@ public sealed class WorkspaceShellContext : IDisposable
             httpClient);
     }
 
-    public static Icon? LoadAppIcon()
+    public static string? ResolveAppIconPath()
     {
         var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "mica.ico");
-        if (File.Exists(iconPath))
+        return File.Exists(iconPath) ? iconPath : null;
+    }
+
+    public static Icon? LoadAppIcon()
+    {
+        var iconPath = ResolveAppIconPath();
+        if (iconPath is not null)
         {
-            return new Icon(iconPath);
+            return new Icon(iconPath, new Size(48, 48));
+        }
+
+        var exePath = Environment.ProcessPath;
+        if (!string.IsNullOrWhiteSpace(exePath) && File.Exists(exePath))
+        {
+            return Icon.ExtractAssociatedIcon(exePath);
         }
 
         return null;
