@@ -31,7 +31,6 @@ public sealed class EmptyStateControl : XtraUserControl
     private readonly MicaPillButton _btnLinkFile;
     private readonly MicaPillButton _btnImportMd;
     private readonly MicaPillButton _btnQuickSwitch;
-    private readonly MicaPillButton _btnSampleWorkspace;
 
     public EmptyStateControl()
     {
@@ -90,15 +89,13 @@ public sealed class EmptyStateControl : XtraUserControl
         _btnLinkFile = CreatePillButton(MicaGlyph.LinkFile, "Ctrl + O", isPrimary: false);
         _btnImportMd = CreatePillButton(MicaGlyph.ImportMarkdown, "Ctrl + I", isPrimary: false);
         _btnQuickSwitch = CreatePillButton(MicaGlyph.Search, "Ctrl + K", isPrimary: false);
-        _btnSampleWorkspace = CreatePillButton(MicaGlyph.CodeRepo, "Demo", isPrimary: false);
 
         _btnNewItem.Click += (_, _) => CreateNoteRequested?.Invoke(this, EventArgs.Empty);
         _btnLinkFile.Click += (_, _) => LinkFileRequested?.Invoke(this, EventArgs.Empty);
         _btnImportMd.Click += (_, _) => ImportMarkdownRequested?.Invoke(this, EventArgs.Empty);
         _btnQuickSwitch.Click += (_, _) => QuickSwitchRequested?.Invoke(this, EventArgs.Empty);
-        _btnSampleWorkspace.Click += (_, _) => SampleWorkspaceRequested?.Invoke(this, EventArgs.Empty);
 
-        pillStack.Controls.AddRange([_btnNewItem, _btnLinkFile, _btnImportMd, _btnQuickSwitch, _btnSampleWorkspace]);
+        pillStack.Controls.AddRange([_btnNewItem, _btnLinkFile, _btnImportMd, _btnQuickSwitch]);
 
         container.Controls.Add(new Panel { Dock = DockStyle.Fill }, 0, 0);
         container.Controls.Add(_crystalEmblem, 0, 1);
@@ -114,7 +111,6 @@ public sealed class EmptyStateControl : XtraUserControl
     public event EventHandler? LinkFileRequested;
     public event EventHandler? ImportMarkdownRequested;
     public event EventHandler? QuickSwitchRequested;
-    public event EventHandler? SampleWorkspaceRequested;
 
     public void ApplyTheme(MicaThemeManager theme)
     {
@@ -132,7 +128,6 @@ public sealed class EmptyStateControl : XtraUserControl
         _btnLinkFile.ApplyTheme(p);
         _btnImportMd.ApplyTheme(p);
         _btnQuickSwitch.ApplyTheme(p);
-        _btnSampleWorkspace.ApplyTheme(p);
     }
 
     public void ApplyLocalization(ILocalizationService localization)
@@ -143,7 +138,6 @@ public sealed class EmptyStateControl : XtraUserControl
         _btnLinkFile.Text = localization.GetString("Action.LinkFile");
         _btnImportMd.Text = localization.GetString("Action.ImportMarkdown");
         _btnQuickSwitch.Text = localization.GetString("Action.QuickSwitcher");
-        _btnSampleWorkspace.Text = localization.GetString("Action.LoadSample");
     }
 
     private static MicaPillButton CreatePillButton(MicaGlyph glyph, string shortcut, bool isPrimary) => new()
@@ -334,7 +328,6 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _emptyState.LinkFileRequested += (_, _) => LinkFileRequested?.Invoke(this, EventArgs.Empty);
         _emptyState.ImportMarkdownRequested += (_, _) => ImportMarkdownRequested?.Invoke(this, EventArgs.Empty);
         _emptyState.QuickSwitchRequested += (_, _) => QuickSwitchRequested?.Invoke(this, EventArgs.Empty);
-        _emptyState.SampleWorkspaceRequested += (_, _) => SampleWorkspaceRequested?.Invoke(this, EventArgs.Empty);
 
         _writingHost = new Panel { Dock = DockStyle.Fill };
 
@@ -604,7 +597,6 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     public event EventHandler? LinkFileRequested;
     public event EventHandler? ImportMarkdownRequested;
     public event EventHandler? QuickSwitchRequested;
-    public event EventHandler? SampleWorkspaceRequested;
     public event EventHandler<(Guid ItemId, string Title, string Markdown, bool IsTask, WorkTaskStatus Status, WorkTaskPriority Priority, DateTime? DueDate, bool IsSilent)>? SaveRequested;
     public event EventHandler<(Guid ItemId, string TagName)>? AddTagRequested;
     public event EventHandler<(Guid ItemId, Guid TagId)>? RemoveTagRequested;

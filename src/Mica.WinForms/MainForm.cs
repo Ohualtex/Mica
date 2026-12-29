@@ -557,7 +557,6 @@ public sealed class MainForm : XtraForm
         _editorView.LinkFileRequested += async (_, _) => await LinkPhysicalFileAsync();
         _editorView.ImportMarkdownRequested += async (_, _) => await ImportMarkdownAsync();
         _editorView.QuickSwitchRequested += async (_, _) => await OpenQuickSwitcherAsync();
-        _editorView.SampleWorkspaceRequested += async (_, _) => await LoadSampleDeveloperWorkspaceAsync();
         _editorView.SaveRequested += async (_, payload) => await SaveItemAsync(payload);
         _editorView.AddTagRequested += async (_, payload) => await AddTagAsync(payload.ItemId, payload.TagName);
         _editorView.RemoveTagRequested += async (_, payload) => await RemoveTagAsync(payload.ItemId, payload.TagId);
@@ -1761,68 +1760,6 @@ public sealed class MainForm : XtraForm
 
             await RefreshWorkspaceAsync();
             ShowToast(_context.Localization.GetString("Code.AttachFolder"), link.DisplayName, MicaGlyph.CodeRepo);
-        }
-        catch (Exception ex)
-        {
-            MicaDialogs.ShowError(this, Text, ex);
-        }
-    }
-
-    private async Task LoadSampleDeveloperWorkspaceAsync()
-    {
-        try
-        {
-            var existingSpaces = await _context.Spaces.ListAllAsync();
-            if (existingSpaces.Any(s => string.Equals(s.Name, "Architecture", StringComparison.OrdinalIgnoreCase)))
-            {
-                ShowToast("Mica Demo", "Sample developer workspace is already loaded.", MicaGlyph.CodeRepo);
-                return;
-            }
-
-            var archSpace = await _context.SpaceService.CreateSpaceAsync("Architecture", null, "System topology and domain invariants");
-            var coreSpace = await _context.SpaceService.CreateSpaceAsync("Core Engine", archSpace.Id, "Services, SQLite persistence, and link verification");
-            var uiSpace = await _context.SpaceService.CreateSpaceAsync("Desktop UI", archSpace.Id, "DevExpress WinForms views and Crystal Charcoal theme");
-            await _context.SpaceService.AddSemanticRelationAsync(uiSpace.Id, coreSpace.Id, "consumes");
-
-            var overview = await _context.ItemService.CreateItemAsync(
-                "Domain & Inheritance Overview",
-                "# Mica Architecture\n\n- Built on `BaseEntity` abstract root (`Space`, `WorkspaceItem`, `FileLink`, `Tag`).\n- See [[Kanban & Graph Views]] for polymorphic `IWorkspaceView` design.\n- Review [[Detached Link Recovery]] for non-copying file safety.",
-                archSpace.Id);
-            await _context.ItemService.AddTagAsync(overview.Id, "architecture");
-            await _context.ItemService.AddTagAsync(overview.Id, "oop");
-
-            var graphItem = await _context.ItemService.CreateItemAsync(
-                "Kanban & Graph Views",
-                "Interactive `TileView` Kanban drag-drop and `GraphViewControl` semantic network sharing the same SQLite model.\n\n- [x] `GridView` live FindPanel\n- [x] `TileView` drag-drop persistence\n- [ ] Live demo walkthrough",
-                uiSpace.Id);
-            await _context.ItemService.ConfigureTaskAsync(graphItem.Id, true, WorkTaskStatus.InProgress, WorkTaskPriority.High, DateTime.UtcNow.AddDays(2));
-            await _context.ItemService.AddTagAsync(graphItem.Id, "devexpress");
-
-            var detachedItem = await _context.ItemService.CreateItemAsync(
-                "Detached Link Recovery",
-                "External files and code folders are referenced without copying bytes. Missing targets surface as `Detached` with one-click relinking.\n\n- [x] Verify `LocalFileSystemProbe`\n- [x] Inline relink banner",
-                coreSpace.Id);
-            await _context.ItemService.ConfigureTaskAsync(detachedItem.Id, true, WorkTaskStatus.Done, WorkTaskPriority.Medium, null);
-            await _context.ItemService.AddTagAsync(detachedItem.Id, "files");
-
-            var taskItem = await _context.ItemService.CreateItemAsync(
-                "Prepare Final PDF & Setup Demo",
-                "Generate A4 PDF report via DevExpress `PrintingSystem` and verify Windows `Setup.exe` package before Dec 30 presentation.\n\n- [ ] Export Space PDF\n- [ ] Capture licensed screenshots",
-                coreSpace.Id);
-            await _context.ItemService.ConfigureTaskAsync(taskItem.Id, true, WorkTaskStatus.Todo, WorkTaskPriority.High, DateTime.UtcNow.AddDays(3));
-
-            await _context.ItemService.AddRelationAsync(overview.Id, graphItem.Id, "specifies");
-            await _context.ItemService.AddRelationAsync(overview.Id, detachedItem.Id, "relies on");
-            await _context.ItemService.AddRelationAsync(taskItem.Id, graphItem.Id, "verifies");
-
-            var cwd = Directory.GetCurrentDirectory();
-            if (Directory.Exists(Path.Combine(cwd, "src")))
-            {
-                await _context.FileLinkService.AttachPhysicalPathAsync(cwd, overview.Id, archSpace.Id);
-            }
-
-            await NavigateToItemAsync(overview.Id, recordHistory: false);
-            ShowToast("Mica Demo", "Loaded sample developer workspace (Spaces, Tasks, Relations & Codebase).", MicaGlyph.CodeRepo);
         }
         catch (Exception ex)
         {
