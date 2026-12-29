@@ -1859,6 +1859,9 @@ public sealed class MainForm : XtraForm
     {
         try
         {
+            var existing = await _context.Items.GetByIdAsync(payload.ItemId);
+            var titleChanged = existing is not null && !string.Equals(existing.Title, payload.Title, StringComparison.Ordinal);
+
             await _context.ItemService.UpdateContentAsync(payload.ItemId, payload.Title, payload.Markdown);
             await _context.ItemService.ConfigureTaskAsync(
                 payload.ItemId,
@@ -1866,6 +1869,22 @@ public sealed class MainForm : XtraForm
                 payload.Status,
                 payload.Priority,
                 payload.DueDate);
+
+            if (payload.IsSilent && _activeViewMode == WorkspaceViewMode.Editor)
+            {
+                var updated = await _context.Items.GetDetailedByIdAsync(payload.ItemId);
+                if (updated is not null)
+                {
+                    _editorView.UpdateItemRowInPlace(WorkspaceItemRow.FromEntity(updated));
+                }
+
+                if (titleChanged)
+                {
+                    await RenderTabStripAsync();
+                }
+
+                return;
+            }
 
             await RefreshWorkspaceAsync();
         }

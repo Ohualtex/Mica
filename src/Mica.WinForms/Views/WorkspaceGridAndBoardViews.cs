@@ -359,11 +359,12 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _grid.MainView = _tileView;
 
         _tileView.OptionsTiles.LayoutMode = TileViewLayoutMode.Kanban;
-        _tileView.OptionsTiles.ItemSize = new Size(268, 148);
-        _tileView.OptionsTiles.Padding = new Padding(10);
-        _tileView.OptionsTiles.IndentBetweenGroups = 14;
-        _tileView.OptionsTiles.IndentBetweenItems = 10;
+        _tileView.OptionsTiles.ItemSize = new Size(276, 156);
+        _tileView.OptionsTiles.Padding = new Padding(12);
+        _tileView.OptionsTiles.IndentBetweenGroups = 16;
+        _tileView.OptionsTiles.IndentBetweenItems = 12;
         _tileView.OptionsTiles.ShowGroupText = true;
+        _tileView.OptionsTiles.ItemBorderVisibility = TileItemBorderVisibility.Always;
         _tileView.OptionsKanban.GroupFooterButton.Visible = DefaultBoolean.False;
         _tileView.OptionsDragDrop.AllowDrag = true;
         _tileView.ItemDrop += OnTileItemDrop;
@@ -382,20 +383,20 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _elStripe = new TileViewItemElement
         {
             TextAlignment = TileItemContentAlignment.Manual,
-            TextLocation = new Point(0, 10),
-            Width = 3,
-            Height = 126
+            TextLocation = new Point(0, 12),
+            Width = 4,
+            Height = 132
         };
         _elStripe.Appearance.Normal.Options.UseBackColor = true;
 
         _elTitle = new TileViewItemElement
         {
             TextAlignment = TileItemContentAlignment.Manual,
-            TextLocation = new Point(15, 10),
-            Width = 208,
-            Height = 38
+            TextLocation = new Point(16, 12),
+            Width = 220,
+            Height = 40
         };
-        _elTitle.Appearance.Normal.Font = new Font("Segoe UI Semibold", 10f);
+        _elTitle.Appearance.Normal.Font = new Font("Segoe UI Semibold", 9.75f);
         _elTitle.Appearance.Normal.TextOptions.WordWrap = WordWrap.Wrap;
         _elTitle.Appearance.Normal.TextOptions.Trimming = Trimming.EllipsisCharacter;
         _elTitle.Appearance.Normal.Options.UseFont = true;
@@ -404,9 +405,9 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _elPreview = new TileViewItemElement
         {
             TextAlignment = TileItemContentAlignment.Manual,
-            TextLocation = new Point(15, 52),
-            Width = 208,
-            Height = 58
+            TextLocation = new Point(16, 56),
+            Width = 220,
+            Height = 56
         };
         _elPreview.Appearance.Normal.Font = new Font("Segoe UI", 8.5f);
         _elPreview.Appearance.Normal.TextOptions.WordWrap = WordWrap.Wrap;
@@ -417,9 +418,9 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _elPriorityBadge = new TileViewItemElement
         {
             TextAlignment = TileItemContentAlignment.Manual,
-            TextLocation = new Point(15, 115),
-            Width = 68,
-            Height = 20
+            TextLocation = new Point(16, 122),
+            Width = 72,
+            Height = 22
         };
         _elPriorityBadge.Appearance.Normal.Font = new Font("Segoe UI Semibold", 8f);
         _elPriorityBadge.Appearance.Normal.TextOptions.HAlignment = HorzAlignment.Center;
@@ -432,9 +433,9 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _elMeta = new TileViewItemElement
         {
             TextAlignment = TileItemContentAlignment.Manual,
-            TextLocation = new Point(92, 115),
-            Width = 132,
-            Height = 20
+            TextLocation = new Point(98, 122),
+            Width = 148,
+            Height = 22
         };
         _elMeta.Appearance.Normal.Font = new Font("Segoe UI", 8f);
         _elMeta.Appearance.Normal.TextOptions.VAlignment = VertAlignment.Center;
@@ -454,6 +455,7 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
                 return;
             }
 
+            var tr = _loc?.CurrentLanguage == "tr";
             var p = _theme?.Current ?? MicaPalette.CrystalCharcoalDark;
             var stripeColor = !row.IsTaskEnabled
                 ? p.Border
@@ -462,16 +464,33 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
                     : row.PriorityText == nameof(WorkTaskPriority.Medium) ? p.Accent : p.Success;
 
             var badgeFg = !row.IsTaskEnabled ? p.Muted : stripeColor;
+            var badgeText = !row.IsTaskEnabled
+                ? (tr ? "Not" : "Note")
+                : tr
+                    ? row.PriorityText switch
+                    {
+                        nameof(WorkTaskPriority.High) => "Yüksek",
+                        nameof(WorkTaskPriority.Medium) => "Orta",
+                        nameof(WorkTaskPriority.Low) => "Düşük",
+                        _ => row.PriorityText
+                    }
+                    : row.PriorityText;
+
             e.Item.Elements[0].Appearance.Normal.BackColor = stripeColor;
             e.Item.Elements[1].Text = row.Title;
             e.Item.Elements[2].Text = string.IsNullOrWhiteSpace(row.Preview) ? "—" : row.Preview;
-            e.Item.Elements[3].Text = row.IsTaskEnabled ? row.PriorityText : "Note";
+            e.Item.Elements[3].Text = badgeText;
             e.Item.Elements[3].Appearance.Normal.ForeColor = badgeFg;
-            e.Item.Elements[3].Appearance.Normal.BackColor = Color.FromArgb(36, badgeFg);
-            var shortDate = MicaFormat.ShortDate(row.UpdatedAtUtc, _loc?.CurrentLanguage);
-            e.Item.Elements[4].Text = row.FileCount > 0
-                ? $"{row.FileCount} file · {shortDate}"
+            e.Item.Elements[3].Appearance.Normal.BackColor = Color.FromArgb(34, badgeFg);
+
+            var dateRef = row.DueDateUtc ?? row.UpdatedAtUtc;
+            var shortDate = MicaFormat.ShortDate(dateRef, _loc?.CurrentLanguage);
+            var dateLabel = row.DueDateUtc.HasValue && row.IsTaskEnabled
+                ? (tr ? $"Son: {shortDate}" : $"Due {shortDate}")
                 : shortDate;
+            e.Item.Elements[4].Text = row.FileCount > 0
+                ? (tr ? $"{row.FileCount} dosya · {dateLabel}" : $"{row.FileCount} file · {dateLabel}")
+                : dateLabel;
         };
 
         _tileView.FocusedRowChanged += (_, _) =>
@@ -520,8 +539,8 @@ public sealed class BoardViewControl : XtraUserControl, IWorkspaceView
         _tileView.BeginUpdate();
         try
         {
-            _tileView.OptionsTiles.ItemSize = new Size(cardW, 148);
-            var textW = Math.Max(180, cardW - 28);
+            _tileView.OptionsTiles.ItemSize = new Size(cardW, 156);
+            var textW = Math.Max(180, cardW - 32);
             _elTitle.Width = textW;
             _elPreview.Width = textW;
             _elMeta.Width = Math.Max(100, cardW - 104);

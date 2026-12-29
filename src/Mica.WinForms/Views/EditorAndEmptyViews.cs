@@ -1,4 +1,5 @@
 using System.Drawing;
+using System.Runtime.InteropServices;
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
 using Mica.Domain.Contracts;
@@ -223,7 +224,10 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
     private readonly Panel _metaDivider;
 
     private readonly System.Windows.Forms.Timer _autoSaveTimer;
+    private readonly System.Windows.Forms.Timer _previewDebounceTimer;
     private readonly CodebaseInspectorService _wikiParser = new();
+    private string _lastRenderedRtf = string.Empty;
+    private string _lastWikiKey = string.Empty;
     private List<WorkspaceItemRow> _rows = [];
     private WorkspaceItem? _currentItem;
     private FileLink? _firstDetachedLink;
@@ -247,9 +251,17 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             CommitPendingChanges(isSilent: true);
         };
 
+        _previewDebounceTimer = new System.Windows.Forms.Timer { Interval = 140 };
+        _previewDebounceTimer.Tick += (_, _) =>
+        {
+            _previewDebounceTimer.Stop();
+            RefreshMarkdownPreview();
+            RefreshWikiLinkChips();
+        };
+
         // --- Left Card-Row Strip ---
-        _itemStripHost = new Panel { Dock = DockStyle.Left, Width = 248, Padding = new Padding(8) };
-        _stripDivider = new MicaSplitter { Dock = DockStyle.Left, Width = 5, MinSize = 210, MinExtra = 380 };
+        _itemStripHost = new Panel { Dock = DockStyle.Left, Width = 254, Padding = new Padding(8, 8, 6, 8) };
+        _stripDivider = new MicaSplitter { Dock = DockStyle.Left, Width = 5, MinSize = 215, MinExtra = 380 };
 
         _itemContextMenu = new ContextMenuStrip();
         _mnuExportMd = new ToolStripMenuItem("Export Markdown");
@@ -281,7 +293,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _itemList = new ListBoxControl
         {
             Dock = DockStyle.Fill,
-            ItemHeight = 82,
+            ItemHeight = 88,
             BorderStyle = BorderStyles.NoBorder,
             ContextMenuStrip = _itemContextMenu
         };
@@ -549,9 +561,14 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _memoContent.TextChanged += (_, _) =>
         {
             MarkDirty();
-            RefreshMarkdownPreview();
-            RefreshWikiLinkChips();
             UpdateWordStats();
+            if (_suppressDirtyTracking)
+            {
+                return;
+            }
+
+            _previewDebounceTimer.Stop();
+            _previewDebounceTimer.Start();
         };
 
         _rtfPreview = new RichTextBox
@@ -916,6 +933,18 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _btnModePreview.ApplyTheme(p);
     }
 
+    public void UpdateItemRowInPlace(WorkspaceItemRow updated)
+    {
+        var idx = _rows.FindIndex(r => r.Id == updated.Id);
+        if (idx < 0)
+        {
+            return;
+        }
+
+        _rows[idx] = updated;
+        _itemList.Invalidate();
+    }
+
     private void RefreshMarkdownPreview()
     {
         if (_theme is null || _displayMode == MarkdownDisplayMode.Edit)
@@ -926,8 +955,43 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         var emptyHint = _loc?.CurrentLanguage == "tr"
             ? "Henüz önizlenecek içerik yok."
             : "Nothing to preview yet.";
-        _rtfPreview.Rtf = MarkdownRtfRenderer.RenderToRtf(_memoContent.Text, _theme.Current, emptyHint);
+        var rtf = MarkdownRtfRenderer.RenderToRtf(_memoContent.Text, _theme.Current, emptyHint);
+        if (string.Equals(rtf, _lastRenderedRtf, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastRenderedRtf = rtf;
+        if (!_rtfPreview.IsHandleCreated)
+        {
+            _rtfPreview.Rtf = rtf;
+            return;
+        }
+
+        var scrollPos = new Point();
+        _ = SendMessagePoint(_rtfPreview.Handle, EmGetScrollPos, IntPtr.Zero, ref scrollPos);
+        _ = SendMessage(_rtfPreview.Handle, WmSetRedraw, IntPtr.Zero, IntPtr.Zero);
+        try
+        {
+            _rtfPreview.Rtf = rtf;
+            _ = SendMessagePoint(_rtfPreview.Handle, EmSetScrollPos, IntPtr.Zero, ref scrollPos);
+        }
+        finally
+        {
+            _ = SendMessage(_rtfPreview.Handle, WmSetRedraw, new IntPtr(1), IntPtr.Zero);
+            _rtfPreview.Invalidate();
+        }
     }
+
+    private const int WmSetRedraw = 0x000B;
+    private const int EmGetScrollPos = 0x04DD;
+    private const int EmSetScrollPos = 0x04DE;
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", EntryPoint = "SendMessage")]
+    private static extern IntPtr SendMessagePoint(IntPtr hWnd, int msg, IntPtr wParam, ref Point lParam);
 
     private void MarkDirty()
     {
@@ -1001,39 +1065,45 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         e.Cache.FillRectangle(p.Sidebar, e.Bounds);
         e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
 
-        // Clean borderless VS Code/Obsidian list row — soft rounded highlight ONLY when selected!
+        // Crisp elevated micro-card design with soft border and left accent pill when selected
+        var cardRect = new RectangleF(e.Bounds.X + 3f, e.Bounds.Y + 3f, Math.Max(24, e.Bounds.Width - 6f), Math.Max(24, e.Bounds.Height - 6f));
+        var cardFill = selected
+            ? (p.IsDark ? Color.FromArgb(40, 38, 56) : Color.FromArgb(241, 240, 254))
+            : (p.IsDark ? p.Card : p.Canvas);
+        var cardBorder = selected ? Color.FromArgb(165, p.Accent) : Color.FromArgb(p.IsDark ? 95 : 155, p.Border);
+
+        using (var cardPath = RoundedDrawHelper.CreatePath(cardRect, 8f))
+        {
+            using var fillBrush = new SolidBrush(cardFill);
+            using var borderPen = new Pen(cardBorder, 1f);
+            e.Graphics.FillPath(fillBrush, cardPath);
+            e.Graphics.DrawPath(borderPen, cardPath);
+        }
+
         if (selected)
         {
-            var selRect = new RectangleF(e.Bounds.X + 4f, e.Bounds.Y + 2f, Math.Max(20, e.Bounds.Width - 8f), Math.Max(20, e.Bounds.Height - 4f));
-            using var selPath = RoundedDrawHelper.CreatePath(selRect, 7f);
-            using var selBrush = new SolidBrush(p.CardHover);
-            e.Graphics.FillPath(selBrush, selPath);
-
+            var barRect = new RectangleF(cardRect.X + 1.5f, cardRect.Y + 12f, 3f, cardRect.Height - 24f);
+            using var barPath = RoundedDrawHelper.CreatePath(barRect, 1.5f);
             using var accentBar = new SolidBrush(p.Accent);
-            e.Graphics.FillRectangle(accentBar, selRect.X + 1, selRect.Y + 10, 2.5f, selRect.Height - 20);
-        }
-        else
-        {
-            using var sepPen = new Pen(Color.FromArgb(55, p.Border), 1f);
-            e.Graphics.DrawLine(sepPen, e.Bounds.X + 12, e.Bounds.Bottom - 1, e.Bounds.Right - 12, e.Bounds.Bottom - 1);
+            e.Graphics.FillPath(accentBar, barPath);
         }
 
         var left = e.Bounds.X + 14;
         var dateW = 54;
-        var titleW = Math.Max(40, e.Bounds.Width - 26 - dateW);
-        var fullW = Math.Max(40, e.Bounds.Width - 26);
+        var titleW = Math.Max(40, e.Bounds.Width - 28 - dateW);
+        var fullW = Math.Max(40, e.Bounds.Width - 28);
 
         using var titleFont = new Font("Segoe UI Semibold", 9.25f);
-        using var prevFont = new Font("Segoe UI", 8.25f);
+        using var prevFont = new Font("Segoe UI", 8.15f);
         using var badgeFont = new Font("Segoe UI Semibold", 7.25f);
 
-        // Row 1: Title (left) + Date (right) — date NEVER collides with badges!
+        // Row 1: Title (left) + Date (right)
         TextRenderer.DrawText(
             e.Graphics,
             row.Title,
             titleFont,
-            new Rectangle(left, e.Bounds.Y + 8, titleW, 20),
-            selected ? p.Text : Color.FromArgb(235, p.Text),
+            new Rectangle(left, e.Bounds.Y + 10, titleW, 20),
+            p.Text,
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
         var dateText = MicaFormat.ShortDate(row.UpdatedAtUtc, _loc?.CurrentLanguage);
@@ -1041,40 +1111,40 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             e.Graphics,
             dateText,
             badgeFont,
-            new Rectangle(e.Bounds.Right - dateW - 10, e.Bounds.Y + 10, dateW, 16),
+            new Rectangle(e.Bounds.Right - dateW - 12, e.Bounds.Y + 12, dateW, 16),
             p.Muted,
             TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
 
-        // Row 2: Single clean preview line
+        // Row 2: Clean single preview line
         var preview = string.IsNullOrWhiteSpace(row.Preview) ? "—" : row.Preview.Replace('\n', ' ');
         TextRenderer.DrawText(
             e.Graphics,
             preview,
             prevFont,
-            new Rectangle(left, e.Bounds.Y + 30, fullW, 18),
+            new Rectangle(left, e.Bounds.Y + 33, fullW, 18),
             p.Muted,
             TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
-        // Row 3: Localized compact badges (plenty of room, zero overlap!)
+        // Row 3: Localized compact badges (Status + Priority + Files)
         var badgeX = left;
-        var badgeY = e.Bounds.Y + 53;
+        var badgeY = e.Bounds.Y + 57;
 
         if (row.IsTaskEnabled)
         {
             var taskColor = row.TaskStatusText == nameof(WorkTaskStatus.Done) ? p.Success : p.Accent;
             var statusLabel = LocalizeStatusText(row.TaskStatusText, tr);
-            badgeX += DrawInlineBadge(e.Graphics, badgeFont, statusLabel, badgeX, badgeY, taskColor, p.Canvas);
+            badgeX += DrawInlineBadge(e.Graphics, badgeFont, statusLabel, badgeX, badgeY, taskColor, cardFill);
         }
 
         if (row.DetachedFileCount > 0)
         {
             var detLabel = tr ? $"Kopuk ({row.DetachedFileCount})" : $"Detached ({row.DetachedFileCount})";
-            badgeX += DrawInlineBadge(e.Graphics, badgeFont, detLabel, badgeX, badgeY, p.Warning, p.Canvas);
+            badgeX += DrawInlineBadge(e.Graphics, badgeFont, detLabel, badgeX, badgeY, p.Warning, cardFill);
         }
         else if (row.FileCount > 0)
         {
             var fileLabel = tr ? $"{row.FileCount} dosya" : (row.FileCount == 1 ? "1 file" : $"{row.FileCount} files");
-            badgeX += DrawInlineBadge(e.Graphics, badgeFont, fileLabel, badgeX, badgeY, p.Success, p.Canvas);
+            badgeX += DrawInlineBadge(e.Graphics, badgeFont, fileLabel, badgeX, badgeY, p.Success, cardFill);
         }
 
         e.Handled = true;
@@ -1209,77 +1279,97 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
     private void RefreshWikiLinkChips()
     {
-        _wikiLinksPanel.Controls.Clear();
         if (_currentItem is null)
         {
-            _wikiLinksPanel.Visible = false;
+            if (_wikiLinksPanel.Visible)
+            {
+                _wikiLinksPanel.Controls.Clear();
+                _wikiLinksPanel.Visible = false;
+                _lastWikiKey = string.Empty;
+            }
             return;
         }
 
         var links = _wikiParser.ExtractWikiLinks(_memoContent.Text);
-        if (links.Count == 0 && _backlinks.Count == 0)
+        var key = $"{_currentItem.Id}|{string.Join(",", links.Select(l => l.TargetTitle + ":" + l.Alias))}|{string.Join(",", _backlinks.Select(b => b.Id + ":" + b.Title))}";
+        if (string.Equals(key, _lastWikiKey, StringComparison.Ordinal))
         {
-            _wikiLinksPanel.Visible = false;
             return;
         }
 
-        _wikiLinksPanel.Visible = true;
-        var currentId = _currentItem.Id;
-
-        if (links.Count > 0)
+        _lastWikiKey = key;
+        _wikiLinksPanel.SuspendLayout();
+        try
         {
-            _wikiLinksPanel.Controls.Add(_lblWikiLinksCap);
-            foreach (var link in links)
+            _wikiLinksPanel.Controls.Clear();
+            if (links.Count == 0 && _backlinks.Count == 0)
             {
-                var target = link.TargetTitle;
-                var rawLabel = string.IsNullOrWhiteSpace(link.Alias) ? $"[[{target}]]" : $"[[{link.Alias}]]";
-                using var chipFont = new Font("Segoe UI Semibold", 8f);
-                var w = Math.Min(220, TextRenderer.MeasureText(rawLabel, chipFont, Size.Empty, TextFormatFlags.NoPadding).Width + 16);
-                var chip = new MicaButton
-                {
-                    Size = new Size(w, 24),
-                    Text = rawLabel,
-                    Kind = MicaButtonKind.Secondary,
-                    CornerRadius = 6,
-                    Font = new Font("Segoe UI Semibold", 8f),
-                    Margin = new Padding(0, 2, 5, 2)
-                };
-                if (_theme is not null)
-                {
-                    chip.ApplyTheme(_theme.Current);
-                }
+                _wikiLinksPanel.Visible = false;
+                return;
+            }
 
-                chip.Click += (_, _) => WikiLinkActivated?.Invoke(this, (currentId, target));
-                _wikiLinksPanel.Controls.Add(chip);
+            _wikiLinksPanel.Visible = true;
+            var currentId = _currentItem.Id;
+
+            if (links.Count > 0)
+            {
+                _wikiLinksPanel.Controls.Add(_lblWikiLinksCap);
+                foreach (var link in links)
+                {
+                    var target = link.TargetTitle;
+                    var rawLabel = string.IsNullOrWhiteSpace(link.Alias) ? $"[[{target}]]" : $"[[{link.Alias}]]";
+                    using var chipFont = new Font("Segoe UI Semibold", 8f);
+                    var w = Math.Min(220, TextRenderer.MeasureText(rawLabel, chipFont, Size.Empty, TextFormatFlags.NoPadding).Width + 16);
+                    var chip = new MicaButton
+                    {
+                        Size = new Size(w, 24),
+                        Text = rawLabel,
+                        Kind = MicaButtonKind.Secondary,
+                        CornerRadius = 6,
+                        Font = new Font("Segoe UI Semibold", 8f),
+                        Margin = new Padding(0, 2, 5, 2)
+                    };
+                    if (_theme is not null)
+                    {
+                        chip.ApplyTheme(_theme.Current);
+                    }
+
+                    chip.Click += (_, _) => WikiLinkActivated?.Invoke(this, (currentId, target));
+                    _wikiLinksPanel.Controls.Add(chip);
+                }
+            }
+
+            if (_backlinks.Count > 0)
+            {
+                _wikiLinksPanel.Controls.Add(_lblBacklinksCap);
+                foreach (var (backId, backTitle) in _backlinks)
+                {
+                    var targetId = backId;
+                    var label = $"<- {backTitle}";
+                    using var chipFont = new Font("Segoe UI Semibold", 8f);
+                    var w = Math.Min(220, TextRenderer.MeasureText(label, chipFont, Size.Empty, TextFormatFlags.NoPadding).Width + 16);
+                    var chip = new MicaButton
+                    {
+                        Size = new Size(w, 24),
+                        Text = label,
+                        Kind = MicaButtonKind.Secondary,
+                        CornerRadius = 6,
+                        Font = new Font("Segoe UI Semibold", 8f),
+                        Margin = new Padding(0, 2, 5, 2)
+                    };
+                    if (_theme is not null)
+                    {
+                        chip.ApplyTheme(_theme.Current);
+                    }
+
+                    chip.Click += (_, _) => ItemActivated?.Invoke(this, targetId);
+                    _wikiLinksPanel.Controls.Add(chip);
+                }
             }
         }
-
-        if (_backlinks.Count > 0)
+        finally
         {
-            _wikiLinksPanel.Controls.Add(_lblBacklinksCap);
-            foreach (var (backId, backTitle) in _backlinks)
-            {
-                var targetId = backId;
-                var label = $"<- {backTitle}";
-                using var chipFont = new Font("Segoe UI Semibold", 8f);
-                var w = Math.Min(220, TextRenderer.MeasureText(label, chipFont, Size.Empty, TextFormatFlags.NoPadding).Width + 16);
-                var chip = new MicaButton
-                {
-                    Size = new Size(w, 24),
-                    Text = label,
-                    Kind = MicaButtonKind.Secondary,
-                    CornerRadius = 6,
-                    Font = new Font("Segoe UI Semibold", 8f),
-                    Margin = new Padding(0, 2, 5, 2)
-                };
-                if (_theme is not null)
-                {
-                    chip.ApplyTheme(_theme.Current);
-                }
-
-                chip.Click += (_, _) => ItemActivated?.Invoke(this, targetId);
-                _wikiLinksPanel.Controls.Add(chip);
-            }
+            _wikiLinksPanel.ResumeLayout(true);
         }
     }
 
