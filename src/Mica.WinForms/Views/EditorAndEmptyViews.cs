@@ -182,15 +182,16 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
     private readonly Panel _editorSubBar;
     private readonly Panel _editorSubDivider;
-    private readonly MicaSegmentHost _modeSegmentHost;
-    private readonly MicaButton _btnFocusMode;
-    private readonly MicaButton _btnModeEdit;
-    private readonly MicaButton _btnModeSplit;
-    private readonly MicaButton _btnModePreview;
+    private readonly Panel _subBarSep;
+    private readonly ToolTip _toolTip = new();
+    private readonly MicaIconButton _btnFocusMode;
+    private readonly MicaIconButton _btnModeEdit;
+    private readonly MicaIconButton _btnModeSplit;
+    private readonly MicaIconButton _btnModePreview;
     private readonly MicaButton _btnFmtBold;
-    private readonly MicaButton _btnFmtCode;
-    private readonly MicaButton _btnFmtTask;
-    private readonly MicaButton _btnFmtWiki;
+    private readonly MicaIconButton _btnFmtCode;
+    private readonly MicaIconButton _btnFmtTask;
+    private readonly MicaIconButton _btnFmtWiki;
     private readonly MicaIconButton _btnMoreActions;
     private readonly ContextMenuStrip _moreActionsMenu;
     private readonly ToolStripMenuItem _mnuMoreSave;
@@ -331,22 +332,22 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
         _writingHost = new Panel { Dock = DockStyle.Fill };
 
-        // Sub-bar: Focus + Edit/Split/Preview + Auto-save indicator
-        _editorSubBar = new Panel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(10, 4, 10, 4) };
+        // Sleek VS Code-style icon-first editor sub-bar
+        _editorSubBar = new Panel { Dock = DockStyle.Top, Height = 36, Padding = new Padding(12, 4, 10, 4) };
         _editorSubDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
 
-        var subLeft = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false };
-        _modeSegmentHost = new MicaSegmentHost { Padding = new Padding(3), CornerRadius = 7, Margin = new Padding(0, 0, 8, 0) };
-        _btnFocusMode = new MicaButton { Size = new Size(60, 24), Kind = MicaButtonKind.Ghost, CornerRadius = 5, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(0, 0, 2, 0) };
-        _btnModeEdit = new MicaButton { Size = new Size(48, 24), Kind = MicaButtonKind.Ghost, CornerRadius = 5, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(0, 0, 2, 0) };
-        _btnModeSplit = new MicaButton { Size = new Size(74, 24), Kind = MicaButtonKind.Primary, CornerRadius = 5, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(0, 0, 2, 0) };
-        _btnModePreview = new MicaButton { Size = new Size(78, 24), Kind = MicaButtonKind.Ghost, CornerRadius = 5, Font = new Font("Segoe UI Semibold", 8.25f), Margin = new Padding(0) };
-        _modeSegmentHost.Controls.AddRange([_btnFocusMode, _btnModeEdit, _btnModeSplit, _btnModePreview]);
+        var subLeft = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, Padding = new Padding(0, 1, 0, 0) };
+        _btnFocusMode = new MicaIconButton { Size = new Size(28, 26), Glyph = MicaGlyph.SidebarLeft, IconSize = 15, ShowFrame = false, Margin = new Padding(0, 0, 2, 0) };
+        _btnModeEdit = new MicaIconButton { Size = new Size(28, 26), Glyph = MicaGlyph.NewNote, IconSize = 15, ShowFrame = false, Margin = new Padding(0, 0, 2, 0) };
+        _btnModeSplit = new MicaIconButton { Size = new Size(28, 26), Glyph = MicaGlyph.ViewEditor, IconSize = 15, ShowFrame = false, IsActive = true, Margin = new Padding(0, 0, 2, 0) };
+        _btnModePreview = new MicaIconButton { Size = new Size(28, 26), Glyph = MicaGlyph.OpenExternal, IconSize = 15, ShowFrame = false, Margin = new Padding(0) };
 
-        _btnFmtBold = new MicaButton { Size = new Size(28, 26), Text = "B", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 2, 2, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
-        _btnFmtCode = new MicaButton { Size = new Size(34, 26), Text = "</>", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 2, 2, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
-        _btnFmtTask = new MicaButton { Size = new Size(32, 26), Text = "[ ]", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 2, 2, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
-        _btnFmtWiki = new MicaButton { Size = new Size(34, 26), Text = "[[]]", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 2, 0, 0), Font = new Font("Segoe UI Semibold", 8.25f) };
+        _subBarSep = new Panel { Size = new Size(1, 16), Margin = new Padding(8, 5, 8, 0) };
+
+        _btnFmtBold = new MicaButton { Size = new Size(28, 26), Text = "B", Kind = MicaButtonKind.Ghost, CornerRadius = 6, Margin = new Padding(0, 0, 2, 0), Font = new Font("Segoe UI", 9f, FontStyle.Bold) };
+        _btnFmtCode = new MicaIconButton { Size = new Size(28, 26), Glyph = MicaGlyph.CodeSymbol, IconSize = 15, ShowFrame = false, Margin = new Padding(0, 0, 2, 0) };
+        _btnFmtTask = new MicaIconButton { Size = new Size(28, 26), Glyph = MicaGlyph.VerifyLinks, IconSize = 15, ShowFrame = false, Margin = new Padding(0, 0, 2, 0) };
+        _btnFmtWiki = new MicaIconButton { Size = new Size(28, 26), Glyph = MicaGlyph.WikiLink, IconSize = 15, ShowFrame = false, Margin = new Padding(0) };
 
         _btnFocusMode.Click += (_, _) => ToggleFocusMode();
         _btnModeEdit.Click += (_, _) => SetDisplayMode(MarkdownDisplayMode.Edit);
@@ -359,7 +360,9 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
         subLeft.Controls.AddRange(new Control[]
         {
-            _modeSegmentHost, _btnFmtBold, _btnFmtCode, _btnFmtTask, _btnFmtWiki
+            _btnFocusMode, _btnModeEdit, _btnModeSplit, _btnModePreview,
+            _subBarSep,
+            _btnFmtBold, _btnFmtCode, _btnFmtTask, _btnFmtWiki
         });
 
         _moreActionsMenu = new ContextMenuStrip();
@@ -492,14 +495,17 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
 
         _metaDivider = new Panel { Dock = DockStyle.Top, Height = 1, Margin = new Padding(0, 4, 0, 6) };
 
-        // DevExpress SplitContainerControl with clean 1px line + centered || drag handle pill
+        // Ultra-slim 1px hairline DevExpress SplitContainerControl (no chunky skin bar)
         _splitContainer = new SplitContainerControl
         {
             Dock = DockStyle.Fill,
             Horizontal = true,
             BorderStyle = BorderStyles.NoBorder,
-            FixedPanel = SplitFixedPanel.None
+            FixedPanel = SplitFixedPanel.None,
+            ShowSplitGlyph = DevExpress.Utils.DefaultBoolean.False
         };
+        _splitContainer.LookAndFeel.UseDefaultLookAndFeel = false;
+        _splitContainer.LookAndFeel.Style = DevExpress.LookAndFeel.LookAndFeelStyle.Flat;
         _splitContainer.Paint += (_, e) =>
         {
             if (_displayMode != MarkdownDisplayMode.Split || _theme is null)
@@ -508,21 +514,17 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
             }
 
             var p = _theme.Current;
-            var x = _splitContainer.SplitterPosition + 2;
+            var sb = _splitContainer.SplitterBounds;
+            if (sb.Width <= 0)
+            {
+                return;
+            }
+
+            using var clearBrush = new SolidBrush(p.Canvas);
+            e.Graphics.FillRectangle(clearBrush, sb);
             using var linePen = new Pen(p.Border, 1f);
-            e.Graphics.DrawLine(linePen, x, 4, x, _splitContainer.Height - 4);
-
-            var handleRect = new RectangleF(x - 3f, (_splitContainer.Height - 28) / 2f, 6f, 28f);
-            using var pillPath = RoundedDrawHelper.CreatePath(handleRect, 3f);
-            using var pillBrush = new SolidBrush(p.Card);
-            using var pillPen = new Pen(p.Border, 1f);
-            e.Graphics.FillPath(pillBrush, pillPath);
-            e.Graphics.DrawPath(pillPen, pillPath);
-
-            using var gripPen = new Pen(p.Muted, 1f);
-            var cy = _splitContainer.Height / 2f;
-            e.Graphics.DrawLine(gripPen, x - 1, cy - 6, x - 1, cy + 6);
-            e.Graphics.DrawLine(gripPen, x + 1, cy - 6, x + 1, cy + 6);
+            var cx = sb.X + sb.Width / 2;
+            e.Graphics.DrawLine(linePen, cx, 0, cx, _splitContainer.Height);
         };
         _splitContainer.SizeChanged += (_, _) =>
         {
@@ -531,8 +533,8 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
                 _splitContainer.SplitterPosition = _splitContainer.Width / 2;
             }
         };
-        _splitContainer.Panel1.Padding = new Padding(0, 0, 8, 0);
-        _splitContainer.Panel2.Padding = new Padding(8, 0, 0, 0);
+        _splitContainer.Panel1.Padding = new Padding(0, 0, 12, 0);
+        _splitContainer.Panel2.Padding = new Padding(12, 0, 0, 0);
 
         _memoContent = new RichTextBox
         {
@@ -648,6 +650,7 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _writingHost.BackColor = p.Canvas;
         _editorSubBar.BackColor = p.Canvas;
         _editorSubDivider.BackColor = p.Border;
+        _subBarSep.BackColor = p.Border;
         _metaDivider.BackColor = p.Border;
         _splitContainer.BackColor = p.Canvas;
         _splitContainer.Panel1.BackColor = p.Canvas;
@@ -681,7 +684,6 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _btnFmtTask.ApplyTheme(p);
         _btnFmtWiki.ApplyTheme(p);
         _btnMoreActions.ApplyTheme(p);
-        _modeSegmentHost.ApplyTheme(p);
 
         UpdateModeButtonsTheme();
         _emptyState.ApplyTheme(theme);
@@ -800,10 +802,14 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _lblBacklinksCap.Text = localization.GetString("Editor.Backlinks") + ":";
         UpdateWordStats();
 
-        _btnFocusMode.Text = localization.GetString("Editor.FocusMode");
-        _btnModeEdit.Text = localization.GetString("Editor.ModeEdit");
-        _btnModeSplit.Text = localization.GetString("Editor.ModeSplit");
-        _btnModePreview.Text = localization.GetString("Editor.ModePreview");
+        _toolTip.SetToolTip(_btnFocusMode, localization.GetString("Editor.FocusMode"));
+        _toolTip.SetToolTip(_btnModeEdit, localization.GetString("Editor.ModeEdit"));
+        _toolTip.SetToolTip(_btnModeSplit, localization.GetString("Editor.ModeSplit"));
+        _toolTip.SetToolTip(_btnModePreview, localization.GetString("Editor.ModePreview"));
+        _toolTip.SetToolTip(_btnFmtBold, tr ? "Kalın Metin (**kalın**)" : "Bold (**text**)");
+        _toolTip.SetToolTip(_btnFmtCode, tr ? "Satır İçi Kod (`kod`)" : "Inline Code (`code`)");
+        _toolTip.SetToolTip(_btnFmtTask, tr ? "Görev Maddesi (- [ ])" : "Checklist Item (- [ ])");
+        _toolTip.SetToolTip(_btnFmtWiki, tr ? "Wiki-Link Ekle ([[Not]])" : "Insert Wiki-Link ([[Note]])");
         _btnBannerRelink.Text = localization.GetString("Action.Relink");
 
         _mnuMoreSave.Text = $"{localization.GetString("Action.Save")} (Ctrl+S)";
@@ -899,10 +905,10 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         }
 
         var p = _theme.Current;
-        _btnFocusMode.Kind = _focusMode ? MicaButtonKind.Primary : MicaButtonKind.Ghost;
-        _btnModeEdit.Kind = _displayMode == MarkdownDisplayMode.Edit ? MicaButtonKind.Primary : MicaButtonKind.Ghost;
-        _btnModeSplit.Kind = _displayMode == MarkdownDisplayMode.Split ? MicaButtonKind.Primary : MicaButtonKind.Ghost;
-        _btnModePreview.Kind = _displayMode == MarkdownDisplayMode.Preview ? MicaButtonKind.Primary : MicaButtonKind.Ghost;
+        _btnFocusMode.IsActive = _focusMode;
+        _btnModeEdit.IsActive = _displayMode == MarkdownDisplayMode.Edit;
+        _btnModeSplit.IsActive = _displayMode == MarkdownDisplayMode.Split;
+        _btnModePreview.IsActive = _displayMode == MarkdownDisplayMode.Preview;
 
         _btnFocusMode.ApplyTheme(p);
         _btnModeEdit.ApplyTheme(p);
