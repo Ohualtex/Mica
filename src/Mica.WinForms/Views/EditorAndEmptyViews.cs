@@ -831,6 +831,22 @@ public sealed class EditorViewControl : XtraUserControl, IWorkspaceView
         _itemList.Invalidate();
     }
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public MarkdownDisplayMode CurrentDisplayMode => _displayMode;
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool IsFocusMode => _focusMode;
+
+    public void RestoreEditorState(MarkdownDisplayMode mode, bool focusMode)
+    {
+        _displayMode = mode;
+        _focusMode = focusMode;
+        ApplyDisplayModeLayout();
+        UpdateStripVisibility();
+        UpdateModeButtonsTheme();
+        RefreshMarkdownPreview();
+    }
+
     private void ToggleFocusMode()
     {
         _focusMode = !_focusMode;

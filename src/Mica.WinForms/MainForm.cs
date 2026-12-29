@@ -157,7 +157,11 @@ public sealed class MainForm : XtraForm
         DragEnter += OnWorkspaceDragEnter;
         DragDrop += OnWorkspaceDragDrop;
         HandleCreated += (_, _) => _context.Theme.ApplyWindowChrome(this);
-        FormClosing += (_, _) => _editorView?.FlushPendingSave();
+        FormClosing += (_, _) =>
+        {
+            _editorView?.FlushPendingSave();
+            SaveSessionState();
+        };
 
         // --- DevExpress BarManager for Space Context Menu & AlertControl Toasts ---
         _barManager = new BarManager { Form = this };
@@ -608,12 +612,175 @@ public sealed class MainForm : XtraForm
         ApplyTheme();
         ApplyLocalization();
 
+        var savedSession = WorkspaceSessionState.Load();
+        if (savedSession is not null)
+        {
+            RestoreWindowAndPanelLayout(savedSession);
+        }
+
         Load += async (_, _) =>
         {
             await _context.FileLinkService.VerifyAllLinksAsync();
-            await RefreshWorkspaceAsync();
+            await RestoreWorkspaceSessionAsync(savedSession);
             _isLoaded = true;
         };
+    }
+
+    private void SaveSessionState()
+    {
+        var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        var state = new WorkspaceSessionState
+        {
+            WindowX = bounds.X,
+            WindowY = bounds.Y,
+            WindowWidth = bounds.Width,
+            WindowHeight = bounds.Height,
+            IsMaximized = WindowState == FormWindowState.Maximized,
+            LeftSidebarVisible = _leftSidebar.Visible,
+            LeftSidebarWidth = _leftSidebar.Width,
+            LeftSidebarMode = (int)_activeLeftPane,
+            RightAiPanelVisible = _rightInspectorHost.Visible,
+            RightAiPanelWidth = _rightInspectorHost.Width,
+            ActiveViewMode = (int)_activeViewMode,
+            ActiveScope = (int)_activeScope,
+            ActiveSpaceId = _activeSpaceId,
+            SelectedItemId = _selectedItemId,
+            AllTabsClosed = _allTabsClosed,
+            OpenTabIds = [.. _openTabIds],
+            OpenFileTabs = [.. _openFileTabs],
+            ActiveFilePath = _activeFilePath,
+            EditorDisplayMode = (int)_editorView.CurrentDisplayMode,
+            EditorFocusMode = _editorView.IsFocusMode
+        };
+        state.Save();
+    }
+
+    private void RestoreWindowAndPanelLayout(WorkspaceSessionState state)
+    {
+        if (state.WindowWidth is >= 1000 and <= 7680 && state.WindowHeight is >= 640 and <= 4320)
+        {
+            Size = new Size(state.WindowWidth.Value, state.WindowHeight.Value);
+            if (state.WindowX.HasValue && state.WindowY.HasValue)
+            {
+                var candidate = new Rectangle(state.WindowX.Value, state.WindowY.Value, Size.Width, Size.Height);
+                var visibleOnAnyScreen = Screen.AllScreens.Any(s =>
+                {
+                    var inter = Rectangle.Intersect(s.WorkingArea, candidate);
+                    return inter.Width >= 200 && inter.Height >= 120;
+                });
+
+                if (visibleOnAnyScreen)
+                {
+                    StartPosition = FormStartPosition.Manual;
+                    Location = new Point(state.WindowX.Value, state.WindowY.Value);
+                }
+            }
+        }
+
+        if (state.IsMaximized)
+        {
+            WindowState = FormWindowState.Maximized;
+        }
+
+        _workspaceBody.SuspendLayout();
+        _leftSidebar.Width = Math.Clamp(state.LeftSidebarWidth, 180, 480);
+        _leftSidebar.Visible = state.LeftSidebarVisible;
+        _leftDivider.Visible = state.LeftSidebarVisible;
+
+        if (Enum.IsDefined(typeof(LeftSidebarMode), state.LeftSidebarMode))
+        {
+            _activeLeftPane = (LeftSidebarMode)state.LeftSidebarMode;
+            _leftExplorerHost.Visible = _activeLeftPane == LeftSidebarMode.Explorer;
+            _leftCodebasePanel.Visible = _activeLeftPane == LeftSidebarMode.Codebase;
+            _leftContextPanel.Visible = _activeLeftPane == LeftSidebarMode.Context;
+        }
+
+        _rightInspectorHost.Width = Math.Clamp(state.RightAiPanelWidth, 280, 540);
+        _rightInspectorHost.Visible = state.RightAiPanelVisible;
+        _rightDivider.Visible = state.RightAiPanelVisible;
+        if (state.RightAiPanelVisible)
+        {
+            _workspaceBody.Controls.SetChildIndex(_rightInspectorHost, _workspaceBody.Controls.Count - 1);
+            _workspaceBody.Controls.SetChildIndex(_rightDivider, _workspaceBody.Controls.Count - 2);
+        }
+
+        _viewHost.BringToFront();
+        _workspaceBody.ResumeLayout(true);
+
+        var editorMode = Enum.IsDefined(typeof(MarkdownDisplayMode), state.EditorDisplayMode)
+            ? (MarkdownDisplayMode)state.EditorDisplayMode
+            : MarkdownDisplayMode.Split;
+        _editorView.RestoreEditorState(editorMode, state.EditorFocusMode);
+        UpdateViewToggleIcons();
+    }
+
+    private async Task RestoreWorkspaceSessionAsync(WorkspaceSessionState? state)
+    {
+        if (state is null)
+        {
+            await RefreshWorkspaceAsync();
+            return;
+        }
+
+        if (Enum.IsDefined(typeof(NavScope), state.ActiveScope))
+        {
+            _activeScope = (NavScope)state.ActiveScope;
+        }
+
+        if (_activeScope == NavScope.Space && state.ActiveSpaceId.HasValue)
+        {
+            var existingSpace = await _context.Spaces.GetByIdAsync(state.ActiveSpaceId.Value);
+            if (existingSpace is not null && !existingSpace.IsDeleted)
+            {
+                _activeSpaceId = existingSpace.Id;
+            }
+            else
+            {
+                _activeScope = NavScope.AllItems;
+                _activeSpaceId = null;
+            }
+        }
+
+        var existingItemIds = (await _context.Items.ListAllAsync()).Select(i => i.Id).ToHashSet();
+        _openTabIds.Clear();
+        foreach (var id in state.OpenTabIds.Distinct())
+        {
+            if (existingItemIds.Contains(id))
+            {
+                _openTabIds.Add(id);
+            }
+        }
+
+        _openFileTabs.Clear();
+        foreach (var fp in state.OpenFileTabs.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            if (!string.IsNullOrWhiteSpace(fp) && File.Exists(fp))
+            {
+                _openFileTabs.Add(fp);
+            }
+        }
+
+        _allTabsClosed = state.AllTabsClosed;
+        _selectedItemId = state.SelectedItemId.HasValue && existingItemIds.Contains(state.SelectedItemId.Value)
+            ? state.SelectedItemId
+            : _openTabIds.LastOrDefault() is var fallback && fallback != Guid.Empty ? fallback : null;
+
+        var restoredViewMode = Enum.IsDefined(typeof(WorkspaceViewMode), state.ActiveViewMode)
+            ? (WorkspaceViewMode)state.ActiveViewMode
+            : WorkspaceViewMode.Editor;
+        _activeViewMode = restoredViewMode;
+
+        var targetView = _allViews.First(v => v.ViewMode == _activeViewMode);
+        _viewHost.Controls.Clear();
+        _viewHost.Controls.Add(targetView.AsControl);
+        UpdateViewToggleIcons();
+
+        await RefreshWorkspaceAsync();
+
+        if (!string.IsNullOrWhiteSpace(state.ActiveFilePath) && File.Exists(state.ActiveFilePath))
+        {
+            OpenFileInCenterTab(state.ActiveFilePath);
+        }
     }
 
     protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
