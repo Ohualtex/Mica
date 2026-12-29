@@ -1,4 +1,6 @@
 using System.Drawing;
+using System.Text;
+using System.Text.RegularExpressions;
 using DevExpress.XtraEditors;
 using DevExpress.XtraEditors.Controls;
 using Mica.Domain.Contracts;
@@ -861,13 +863,14 @@ public sealed class ContextAndAiPanel : XtraUserControl
         meta.Appearance.Options.UseForeColor = true;
 
         var contentWidth = Math.Max(180, cardW - 24);
+        var isAssistant = msg.Role == ChatRole.Assistant;
         var bodyLbl = new LabelControl
         {
-            Text = msg.Text,
+            Text = isAssistant ? FormatMarkdownToHtml(msg.Text, p) : msg.Text,
             AutoSizeMode = LabelAutoSizeMode.Vertical,
             Width = contentWidth,
-            AllowHtmlString = false,
-            Margin = new Padding(0, 0, 0, isUser || isErr ? 0 : 6)
+            AllowHtmlString = isAssistant,
+            Margin = new Padding(0, 0, 0, 2)
         };
         bodyLbl.Appearance.Font = new Font("Segoe UI", 8.75f);
         bodyLbl.Appearance.ForeColor = isErr ? p.Danger : p.Text;
@@ -879,7 +882,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
         inner.Controls.Add(meta);
         inner.Controls.Add(bodyLbl);
 
-        if (msg.Role == ChatRole.Assistant && msg.ProposedActions is { Count: > 0 })
+        if (isAssistant && msg.ProposedActions is { Count: > 0 })
         {
             var actionBox = new MicaCardPanel
             {
@@ -888,7 +891,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 CornerRadius = 7,
                 Padding = new Padding(8, 6, 8, 6),
-                Margin = new Padding(0, 2, 0, 6),
+                Margin = new Padding(0, 4, 0, 2),
                 FillOverride = p.IsDark ? Color.FromArgb(34, 38, 56) : Color.FromArgb(241, 240, 255),
                 BorderOverride = Color.FromArgb(140, p.Accent)
             };
@@ -955,73 +958,132 @@ public sealed class ContextAndAiPanel : XtraUserControl
             inner.Controls.Add(actionBox);
         }
 
-        if (msg.Role == ChatRole.Assistant)
+        card.Controls.Add(inner);
+
+        if (!isAssistant)
         {
-            var actions = new FlowLayoutPanel
-            {
-                AutoSize = true,
-                WrapContents = false,
-                Margin = new Padding(0, 2, 0, 0),
-                Padding = new Padding(0)
-            };
-
-            var btnCopy = new MicaButton
-            {
-                Text = tr ? "Kopyala" : "Copy",
-                Size = new Size(72, 24),
-                Kind = MicaButtonKind.Ghost,
-                CornerRadius = 5,
-                Font = new Font("Segoe UI", 7.75f),
-                Margin = new Padding(0, 0, 6, 0)
-            };
-            btnCopy.ApplyTheme(p);
-            btnCopy.Click += (_, _) =>
-            {
-                Clipboard.SetText(msg.Text);
-                btnCopy.Text = tr ? "Kopyalandı" : "Copied";
-            };
-
-            var canWrite = WorkspaceSandboxGuard.CanWriteWorkspace(_context.Preferences.PermissionLevel);
-            var btnInsert = new MicaButton
-            {
-                Text = tr ? "Nota Ekle" : "Insert",
-                Size = new Size(76, 24),
-                Kind = MicaButtonKind.Secondary,
-                CornerRadius = 5,
-                Font = new Font("Segoe UI", 7.75f),
-                Enabled = canWrite && _selectedItem is not null && !_selectedItem.IsDeleted,
-                Margin = new Padding(0, 0, 6, 0)
-            };
-            btnInsert.ApplyTheme(p);
-            btnInsert.Click += (_, _) => InsertIntoNoteRequested?.Invoke(this, $"{Environment.NewLine}{Environment.NewLine}{msg.Text}");
-
-            var btnNewNote = new MicaButton
-            {
-                Text = tr ? "Yeni Not" : "New Note",
-                Size = new Size(74, 24),
-                Kind = MicaButtonKind.Secondary,
-                CornerRadius = 5,
-                Font = new Font("Segoe UI", 7.75f),
-                Enabled = canWrite,
-                Margin = new Padding(0)
-            };
-            btnNewNote.ApplyTheme(p);
-            btnNewNote.Click += (_, _) =>
-            {
-                var firstLine = msg.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim('#', '*', ' ') ?? (tr ? "AI Notu" : "AI Note");
-                var title = firstLine.Length > 48 ? firstLine[..45] + "..." : firstLine;
-                CreateNoteFromAiRequested?.Invoke(this, (title, msg.Text));
-            };
-
-            actions.Controls.Add(btnCopy);
-            actions.Controls.Add(btnInsert);
-            actions.Controls.Add(btnNewNote);
-            inner.Controls.Add(actions);
+            return card;
         }
 
-        card.Controls.Add(inner);
-        return card;
+        // Place clean Copy icon directly beneath the AI bubble (minimalist ChatGPT/Cursor style)
+        card.Margin = new Padding(0, 0, 0, 2);
+        var wrapper = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Width = cardW,
+            Margin = new Padding(0, 0, 0, 8),
+            Padding = new Padding(0),
+            BackColor = p.Sidebar
+        };
+
+        var copyIcon = new MicaIconButton
+        {
+            Size = new Size(24, 24),
+            Glyph = MicaGlyph.Copy,
+            IconSize = 13,
+            ShowFrame = false,
+            Margin = new Padding(2, 0, 0, 0)
+        };
+        copyIcon.ApplyTheme(p);
+        _toolTip.SetToolTip(copyIcon, tr ? "Yanıtı Kopyala" : "Copy response");
+        copyIcon.Click += (_, _) =>
+        {
+            Clipboard.SetText(msg.Text);
+            copyIcon.Glyph = MicaGlyph.Check;
+            copyIcon.IsActive = true;
+            copyIcon.ApplyTheme(p);
+            _toolTip.SetToolTip(copyIcon, tr ? "Kopyalandı" : "Copied");
+        };
+
+        wrapper.Controls.Add(card);
+        wrapper.Controls.Add(copyIcon);
+        return wrapper;
     }
+
+    private static string FormatMarkdownToHtml(string markdown, MicaPalette p)
+    {
+        if (string.IsNullOrWhiteSpace(markdown))
+        {
+            return string.Empty;
+        }
+
+        var accentHex = ColorTranslator.ToHtml(p.Accent);
+        var codeHex = ColorTranslator.ToHtml(p.IsDark ? Color.FromArgb(165, 214, 255) : Color.FromArgb(67, 56, 202));
+        var mutedHex = ColorTranslator.ToHtml(p.Muted);
+
+        var lines = markdown.Replace("\r\n", "\n").Split('\n');
+        var sb = new StringBuilder();
+        var inCodeBlock = false;
+
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var rawLine = lines[i];
+            var trimmed = rawLine.Trim();
+
+            if (trimmed.StartsWith("```", StringComparison.Ordinal))
+            {
+                inCodeBlock = !inCodeBlock;
+                continue;
+            }
+
+            if (sb.Length > 0)
+            {
+                sb.Append("<br>");
+            }
+
+            if (inCodeBlock)
+            {
+                var safeCode = EscapeHtml(rawLine);
+                sb.Append($"<color={codeHex}>  {safeCode}</color>");
+                continue;
+            }
+
+            if (trimmed.StartsWith("### ", StringComparison.Ordinal))
+            {
+                sb.Append($"<b><color={accentHex}>{FormatInlineMarkdown(trimmed[4..], codeHex)}</color></b>");
+            }
+            else if (trimmed.StartsWith("## ", StringComparison.Ordinal))
+            {
+                sb.Append($"<size=+1><b><color={accentHex}>{FormatInlineMarkdown(trimmed[3..], codeHex)}</color></b></size>");
+            }
+            else if (trimmed.StartsWith("# ", StringComparison.Ordinal))
+            {
+                sb.Append($"<size=+2><b>{FormatInlineMarkdown(trimmed[2..], codeHex)}</b></size>");
+            }
+            else if (trimmed.StartsWith("- ", StringComparison.Ordinal) || trimmed.StartsWith("* ", StringComparison.Ordinal))
+            {
+                sb.Append($"<color={accentHex}>•</color> {FormatInlineMarkdown(trimmed[2..], codeHex)}");
+            }
+            else if (trimmed.StartsWith("> ", StringComparison.Ordinal))
+            {
+                sb.Append($"<i><color={mutedHex}>│ {FormatInlineMarkdown(trimmed[2..], codeHex)}</color></i>");
+            }
+            else
+            {
+                sb.Append(FormatInlineMarkdown(rawLine, codeHex));
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    private static string FormatInlineMarkdown(string line, string codeHex)
+    {
+        var safe = EscapeHtml(line);
+        // Inline code `...`
+        safe = Regex.Replace(safe, "`([^`]+)`", $"<color={codeHex}><b>$1</b></color>");
+        // Bold **...**
+        safe = Regex.Replace(safe, @"\*\*(.+?)\*\*", "<b>$1</b>");
+        // Italic *...* (avoid matching inside bold/escaped)
+        safe = Regex.Replace(safe, @"(?<!\*)\*([^*]+?)\*(?!\*)", "<i>$1</i>");
+        return safe;
+    }
+
+    private static string EscapeHtml(string text)
+        => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
 
     private Control BuildThinkingCard(MicaPalette p, bool tr, int cardW)
     {

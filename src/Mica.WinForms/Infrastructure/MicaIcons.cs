@@ -37,7 +37,9 @@ public enum MicaGlyph
     CodeSymbol,
     MoreActions,
     SendPlane,
-    ContextActivity
+    ContextActivity,
+    Copy,
+    Check
 }
 
 /// <summary>
@@ -341,6 +343,25 @@ public static class MicaIcons
                     new PointF(17.4f, 12f),
                     new PointF(21.2f, 12f)
                 ]);
+                break;
+
+            case MicaGlyph.Copy:
+                // Clean Lucide copy (two overlapping rounded squares)
+                DrawRoundedRect(g, pen, 9f, 9f, 11f, 11f, 2f);
+                using (var backPath = new GraphicsPath())
+                {
+                    backPath.AddLine(6f, 15f, 5f, 15f);
+                    backPath.AddArc(4f, 13f, 2f, 2f, 90f, 90f);
+                    backPath.AddLine(4f, 14f, 4f, 6f);
+                    backPath.AddArc(4f, 4f, 4f, 4f, 180f, 90f);
+                    backPath.AddLine(6f, 4f, 14f, 4f);
+                    backPath.AddArc(13f, 4f, 2f, 2f, 270f, 90f);
+                    g.DrawPath(pen, backPath);
+                }
+                break;
+
+            case MicaGlyph.Check:
+                g.DrawLines(pen, [new PointF(5f, 12.5f), new PointF(9.8f, 17.5f), new PointF(19.2f, 7.2f)]);
                 break;
         }
 

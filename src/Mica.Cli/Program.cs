@@ -14,7 +14,7 @@ using Mica.Services.Security;
 
 Console.OutputEncoding = Encoding.UTF8;
 
-if (args.Length == 0 || args[0] is "-h" or "--help" or "help")
+if (args.Length == 0 || args[0] is "-h" or "-help" or "--help" or "help" or "/?")
 {
     PrintHelp();
     return 0;

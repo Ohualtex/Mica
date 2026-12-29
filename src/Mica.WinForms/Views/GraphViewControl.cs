@@ -243,7 +243,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         _allItems = allItems;
         _visibleScopeIds = scopedRows.Select(r => r.Id).ToHashSet();
         _selectedItemId = selectedItem?.Id;
-        RebuildGraph(relayout: _nodes.Count == 0 || _nodes.Count != EstimateNodeCount());
+        RebuildGraph(relayout: _nodes.Count == 0);
     }
 
     public void BindItems(IReadOnlyList<WorkspaceItemRow> rows, WorkspaceItem? selectedItem)
@@ -457,6 +457,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             node.Radius = MathF.Min(20f, baseR + MathF.Sqrt(node.Degree) * 2.1f);
         }
 
+        var hadPrevious = previousPositions.Count > 0;
         var appliedSaved = 0;
         if (_savedPositions.Count > 0)
         {
@@ -471,31 +472,55 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             }
         }
 
-        if (appliedSaved == _nodes.Count && _nodes.Count > 0)
+        if (!relayout && hadPrevious)
         {
-            FitToCanvas();
-        }
-        else if (!relayout)
-        {
-            var missingPos = 0;
+            // Preserve every existing node's exact position and keep current pan/zoom untouched!
+            var placed = new List<GraphNode>(_nodes.Count);
+            var newlyAdded = new List<GraphNode>();
             foreach (var n in _nodes)
             {
                 if (previousPositions.TryGetValue(n.Key, out var pt))
                 {
                     n.X = pt.X;
                     n.Y = pt.Y;
+                    placed.Add(n);
+                }
+                else if (_savedPositions.TryGetValue(n.Key, out var sp))
+                {
+                    n.X = sp.X;
+                    n.Y = sp.Y;
+                    placed.Add(n);
                 }
                 else
                 {
-                    missingPos++;
+                    newlyAdded.Add(n);
                 }
             }
 
-            if (missingPos > 0)
+            // Place any newly added node neatly next to its connected neighbor (or current viewport center)
+            var viewCenter = ScreenToWorld(new Point(_canvas.Width / 2, _canvas.Height / 2));
+            for (var i = 0; i < newlyAdded.Count; i++)
             {
-                RunForceLayout();
-                ApplySavedOverrides();
+                var added = newlyAdded[i];
+                var anchor = _edges
+                    .Where(e => e.From == added || e.To == added)
+                    .Select(e => e.From == added ? e.To : e.From)
+                    .FirstOrDefault(nb => placed.Contains(nb));
+
+                var baseX = anchor?.X ?? viewCenter.X;
+                var baseY = anchor?.Y ?? viewCenter.Y;
+                var angle = (i * 1.15) + 0.55;
+                added.X = baseX + (float)(Math.Cos(angle) * 115.0);
+                added.Y = baseY + (float)(Math.Sin(angle) * 95.0);
+                placed.Add(added);
+            }
+        }
+        else if (appliedSaved == _nodes.Count && _nodes.Count > 0)
+        {
+            if (!_hasFittedOnce || relayout)
+            {
                 FitToCanvas();
+                _hasFittedOnce = true;
             }
         }
         else
@@ -503,6 +528,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             RunForceLayout();
             ApplySavedOverrides();
             FitToCanvas();
+            _hasFittedOnce = true;
         }
 
         _lblStats.Text = _loc?.CurrentLanguage == "tr"
