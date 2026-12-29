@@ -571,9 +571,14 @@ public sealed class MainForm : XtraForm
 
         // --- Right Collapsible AI Assistant Panel (DEDICATED TO AI ONLY!) ---
         _rightDivider = new MicaSplitter { Dock = DockStyle.Right, Width = 5, MinSize = 280, MinExtra = 360, Visible = false };
-        _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 368, Visible = false };
+        _rightInspectorHost = new Panel { Dock = DockStyle.Right, Width = 340, Visible = false };
         _contextPanel = new ContextAndAiPanel(_context);
         _contextPanel.WorkspaceMutated += async (_, _) => await RefreshWorkspaceAsync();
+        _contextPanel.InsertIntoNoteRequested += (_, text) =>
+        {
+            _editorView.AppendTextToEditor(text);
+            ShowToast(_context.Localization.GetString("Ai.PanelTitle"), _context.Localization.CurrentLanguage == "tr" ? "AI yanıtı aktif nota eklendi." : "AI response appended to active note.", MicaGlyph.SparkleAi);
+        };
         _rightInspectorHost.Controls.Add(_contextPanel);
 
         // Isolate workspace docking inside _workspaceBody so DevExpress BarManager dock controls never overlap _viewHost
@@ -837,6 +842,7 @@ public sealed class MainForm : XtraForm
         _leftDivider.Visible = show;
         _viewHost.BringToFront();
         _workspaceBody.ResumeLayout(true);
+        _viewHost.PerformLayout();
         UpdateViewToggleIcons();
     }
 
@@ -855,6 +861,7 @@ public sealed class MainForm : XtraForm
 
         _viewHost.BringToFront();
         _workspaceBody.ResumeLayout(true);
+        _viewHost.PerformLayout();
         UpdateViewToggleIcons();
         if (show)
         {

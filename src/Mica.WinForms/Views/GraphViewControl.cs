@@ -140,7 +140,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
         {
             _editMode = !_editMode;
             _btnEditLayout.IsActive = _editMode;
-            if (_btnSaveLayout is not null) _btnSaveLayout.Visible = _editMode || _layoutDirty;
+            _btnSaveLayout.Visible = _editMode || _layoutDirty;
             UpdateHeaderLabels();
             _canvas.Invalidate();
         };
@@ -150,7 +150,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
             _layoutDirty = false;
             _editMode = false;
             _btnEditLayout.IsActive = false;
-            if (_btnSaveLayout is not null) _btnSaveLayout.Visible = false;
+            _btnSaveLayout.Visible = false;
             UpdateHeaderLabels();
             _canvas.Invalidate();
         };
@@ -180,6 +180,7 @@ public sealed class GraphViewControl : XtraUserControl, IWorkspaceView
 
         _topBar.Controls.Add(leftBar);
         _topBar.Controls.Add(_lblHint);
+        _topBar.SizeChanged += (_, _) => _lblHint.Visible = _topBar.Width >= 820;
 
         _canvas = new GraphCanvas { Dock = DockStyle.Fill, Cursor = Cursors.Hand };
         _txtFilter.TextChanged += (_, _) => _canvas.Invalidate();

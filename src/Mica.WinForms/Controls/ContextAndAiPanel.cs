@@ -9,43 +9,67 @@ using Mica.WinForms.Infrastructure;
 namespace Mica.WinForms.Controls;
 
 /// <summary>
-/// Dedicated right-hand BYOK AI Assistant panel (VS Code Copilot / Cursor layout).
+/// Dedicated right-hand BYOK AI Assistant panel with a modern VS Code Copilot / Cursor-style chat feed,
+/// multi-line composer, copy/insert-into-note actions, and an auto-collapsing suggested-tags drawer.
 /// </summary>
 public sealed class ContextAndAiPanel : XtraUserControl
 {
+    private enum ChatRole
+    {
+        User,
+        Assistant,
+        Error
+    }
+
+    private sealed record ChatMessage(ChatRole Role, string Text, DateTime TimestampLocal);
+
     private readonly WorkspaceShellContext _context;
     private readonly ToolTip _toolTip = new();
 
+    private readonly Panel _leftBorder;
     private readonly Panel _headerBar;
     private readonly Panel _headerDivider;
     private readonly LabelControl _lblTitle;
     private readonly MicaIconButton _btnSummarize;
     private readonly MicaIconButton _btnSuggestTags;
     private readonly MicaIconButton _btnDevPlan;
+    private readonly MicaIconButton _btnClearChat;
 
-    private readonly LabelControl _lblAiHint;
-    private readonly TextEdit _txtAskPrompt;
-    private readonly MicaRoundedBox _askPromptBox;
-    private readonly MicaIconButton _btnAskWorkspace;
-    private readonly RichTextBox _rtfAiOutput;
-    private readonly MicaRoundedBox _aiOutputBox;
+    // Scrollable conversation stream
+    private readonly Panel _chatScroll;
+    private readonly FlowLayoutPanel _chatStack;
+    private readonly List<ChatMessage> _messages = [];
+    private bool _isThinking;
 
+    // Auto-collapsing suggested tags drawer (only visible when AI returns tags)
+    private readonly Panel _tagsDrawerHost;
     private readonly MicaCardPanel _cardSuggestedTags;
     private readonly LabelControl _lblSuggestedTagsCap;
     private readonly CheckedListBoxControl _chkSuggestedTags;
     private readonly MicaButton _btnApplyTags;
+    private readonly MicaButton _btnDismissTags;
+
+    // Bottom multi-line chat composer
+    private readonly Panel _composerDivider;
+    private readonly Panel _composerHost;
+    private readonly LabelControl _lblContextBadge;
+    private readonly MemoEdit _txtPrompt;
+    private readonly MicaRoundedBox _promptBox;
+    private readonly MicaIconButton _btnSend;
 
     private WorkspaceItem? _selectedItem;
     private Guid? _activeSpaceId;
-    private bool _aiHasOutput;
 
     public ContextAndAiPanel(WorkspaceShellContext context)
     {
         _context = context;
         Dock = DockStyle.Fill;
 
-        // Clean AI Header with Icon-First Quick Actions
-        _headerBar = new Panel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(12, 5, 10, 5) };
+        // Crisp 1px left edge border visually separating AI panel from center workspace
+        _leftBorder = new Panel { Dock = DockStyle.Left, Width = 1 };
+
+        // --- Header Bar ---
+        _headerBar = new Panel { Dock = DockStyle.Top, Height = 40, Padding = new Padding(12, 5, 8, 5) };
         _headerDivider = new Panel { Dock = DockStyle.Top, Height = 1 };
 
         _lblTitle = new LabelControl { Dock = DockStyle.Left, AutoSizeMode = LabelAutoSizeMode.Horizontal, Padding = new Padding(0, 6, 0, 0) };
@@ -55,129 +79,195 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _btnSummarize = CreateHeaderIcon(MicaGlyph.SparkleAi);
         _btnSuggestTags = CreateHeaderIcon(MicaGlyph.WikiLink);
         _btnDevPlan = CreateHeaderIcon(MicaGlyph.CodeRepo);
+        _btnClearChat = CreateHeaderIcon(MicaGlyph.Trash);
+
         _btnSummarize.Click += async (_, _) => await RunAiTaskAsync(AiTaskKind.Summarize);
         _btnSuggestTags.Click += async (_, _) => await RunAiTaskAsync(AiTaskKind.SuggestMetadata);
         _btnDevPlan.Click += async (_, _) => await RunDevPlanAiAsync();
-        quickIcons.Controls.AddRange([_btnSummarize, _btnSuggestTags, _btnDevPlan]);
+        _btnClearChat.Click += (_, _) => ClearConversation();
+        quickIcons.Controls.AddRange([_btnSummarize, _btnSuggestTags, _btnDevPlan, _btnClearChat]);
 
         _headerBar.Controls.Add(_lblTitle);
         _headerBar.Controls.Add(quickIcons);
 
-        // Main AI Body
-        var aiLayout = new TableLayoutPanel
+        // --- Scrollable Chat Stream ---
+        _chatScroll = new Panel
         {
             Dock = DockStyle.Fill,
-            Padding = new Padding(12),
-            ColumnCount = 1,
-            RowCount = 4
+            AutoScroll = true,
+            Padding = new Padding(10, 10, 10, 10)
         };
-        aiLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-        aiLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        aiLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        aiLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 64f));
-        aiLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 36f));
-
-        _lblAiHint = new LabelControl { AutoSizeMode = LabelAutoSizeMode.Vertical, Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 8) };
-        _lblAiHint.Appearance.Font = new Font("Segoe UI", 8.25f);
-
-        _txtAskPrompt = new TextEdit { Dock = DockStyle.Fill };
-        _txtAskPrompt.KeyDown += async (_, e) =>
+        _chatStack = new FlowLayoutPanel
         {
-            if (e.KeyCode == Keys.Enter)
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Location = new Point(10, 10),
+            Margin = new Padding(0),
+            Padding = new Padding(0, 0, 0, 8)
+        };
+        _chatScroll.Controls.Add(_chatStack);
+        _chatScroll.SizeChanged += (_, _) => ResizeChatCards();
+
+        // --- Auto-Collapsing Suggested Tags Drawer ---
+        _tagsDrawerHost = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 142,
+            Padding = new Padding(10, 4, 10, 6),
+            Visible = false
+        };
+        _lblSuggestedTagsCap = new LabelControl { Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, 4) };
+        _lblSuggestedTagsCap.Appearance.Font = new Font("Segoe UI Semibold", 7.75f);
+        _chkSuggestedTags = new CheckedListBoxControl { Dock = DockStyle.Fill, BorderStyle = BorderStyles.NoBorder };
+
+        _btnApplyTags = new MicaButton
+        {
+            Dock = DockStyle.Right,
+            Size = new Size(138, 26),
+            Kind = MicaButtonKind.Primary,
+            CornerRadius = 6,
+            Font = new Font("Segoe UI Semibold", 8f),
+            Enabled = false
+        };
+        _btnApplyTags.Click += async (_, _) => await ApplySelectedTagsAsync();
+
+        _btnDismissTags = new MicaButton
+        {
+            Dock = DockStyle.Left,
+            Size = new Size(72, 26),
+            Kind = MicaButtonKind.Ghost,
+            CornerRadius = 6,
+            Font = new Font("Segoe UI", 8f)
+        };
+        _btnDismissTags.Click += (_, _) =>
+        {
+            _chkSuggestedTags.Items.Clear();
+            _tagsDrawerHost.Visible = false;
+        };
+
+        var tagsFooter = new Panel { Dock = DockStyle.Bottom, Height = 30, Padding = new Padding(0, 4, 0, 0) };
+        tagsFooter.Controls.Add(_btnDismissTags);
+        tagsFooter.Controls.Add(_btnApplyTags);
+
+        _cardSuggestedTags = new MicaCardPanel { Dock = DockStyle.Fill, CornerRadius = 8, Padding = new Padding(9) };
+        _cardSuggestedTags.Controls.Add(_chkSuggestedTags);
+        _cardSuggestedTags.Controls.Add(tagsFooter);
+        _cardSuggestedTags.Controls.Add(_lblSuggestedTagsCap);
+        _tagsDrawerHost.Controls.Add(_cardSuggestedTags);
+
+        // --- Bottom Modern Chat Composer ---
+        _composerDivider = new Panel { Dock = DockStyle.Bottom, Height = 1 };
+        _composerHost = new Panel { Dock = DockStyle.Bottom, Height = 104, Padding = new Padding(10, 7, 10, 10) };
+
+        _lblContextBadge = new LabelControl
+        {
+            Dock = DockStyle.Top,
+            AutoSizeMode = LabelAutoSizeMode.None,
+            Height = 18
+        };
+        _lblContextBadge.Appearance.Font = new Font("Segoe UI", 7.75f);
+        _lblContextBadge.Appearance.TextOptions.Trimming = DevExpress.Utils.Trimming.EllipsisCharacter;
+        _lblContextBadge.Appearance.Options.UseFont = true;
+        _lblContextBadge.Appearance.Options.UseTextOptions = true;
+
+        _txtPrompt = new MemoEdit { Dock = DockStyle.Fill };
+        _txtPrompt.Properties.ScrollBars = ScrollBars.Vertical;
+        _txtPrompt.Properties.WordWrap = true;
+        _txtPrompt.Properties.AcceptsReturn = true;
+        _txtPrompt.KeyDown += async (_, e) =>
+        {
+            if (e.KeyCode == Keys.Enter && !e.Shift)
             {
                 e.Handled = true;
                 e.SuppressKeyPress = true;
                 await AskWorkspaceAsync();
             }
         };
-        _askPromptBox = new MicaRoundedBox(_txtAskPrompt, 7, new Padding(9, 5, 6, 4)) { Dock = DockStyle.Fill, Height = 32, Margin = new Padding(0, 0, 6, 0) };
-        _btnAskWorkspace = new MicaIconButton { Size = new Size(32, 32), Glyph = MicaGlyph.SparkleAi, IconSize = 16, IsActive = true, Margin = new Padding(0) };
-        _btnAskWorkspace.Click += async (_, _) => await AskWorkspaceAsync();
+        _promptBox = new MicaRoundedBox(_txtPrompt, 8, new Padding(8, 6, 4, 6)) { Dock = DockStyle.Fill, Margin = new Padding(0, 4, 6, 0) };
 
-        var askRow = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, RowCount = 1, Margin = new Padding(0, 0, 0, 10) };
-        askRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
-        askRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        askRow.Controls.Add(_askPromptBox, 0, 0);
-        askRow.Controls.Add(_btnAskWorkspace, 1, 0);
+        _btnSend = new MicaIconButton
+        {
+            Size = new Size(34, 34),
+            Glyph = MicaGlyph.SparkleAi,
+            IconSize = 16,
+            IsActive = true,
+            Anchor = AnchorStyles.Bottom | AnchorStyles.Right,
+            Margin = new Padding(0, 0, 0, 2)
+        };
+        _btnSend.Click += async (_, _) => await AskWorkspaceAsync();
 
-        _rtfAiOutput = new RichTextBox
+        var inputRow = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
-            BorderStyle = System.Windows.Forms.BorderStyle.None,
-            ReadOnly = true,
-            WordWrap = true,
-            DetectUrls = false,
-            Font = new Font("Segoe UI", 9.25f),
-            ScrollBars = RichTextBoxScrollBars.Vertical
+            ColumnCount = 2,
+            RowCount = 1,
+            Padding = new Padding(0, 4, 0, 0)
         };
-        _aiOutputBox = new MicaRoundedBox(_rtfAiOutput, 8, new Padding(10, 8, 6, 8)) { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
+        inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100f));
+        inputRow.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 40f));
+        inputRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100f));
+        inputRow.Controls.Add(_promptBox, 0, 0);
+        inputRow.Controls.Add(_btnSend, 1, 0);
 
-        _lblSuggestedTagsCap = new LabelControl { Dock = DockStyle.Top, Margin = new Padding(0, 0, 0, 6) };
-        _lblSuggestedTagsCap.Appearance.Font = new Font("Segoe UI Semibold", 7.75f);
-        _chkSuggestedTags = new CheckedListBoxControl { Dock = DockStyle.Fill, BorderStyle = BorderStyles.NoBorder };
-        _btnApplyTags = new MicaButton
-        {
-            Dock = DockStyle.Right,
-            Size = new Size(164, 28),
-            Kind = MicaButtonKind.Primary,
-            CornerRadius = 6,
-            Font = new Font("Segoe UI Semibold", 8.25f),
-            Enabled = false
-        };
-        _btnApplyTags.Click += async (_, _) => await ApplySelectedTagsAsync();
-        var tagsFooter = new Panel { Dock = DockStyle.Bottom, Height = 34, Padding = new Padding(0, 6, 0, 0) };
-        tagsFooter.Controls.Add(_btnApplyTags);
+        _composerHost.Controls.Add(inputRow);
+        _composerHost.Controls.Add(_lblContextBadge);
 
-        _cardSuggestedTags = new MicaCardPanel { Dock = DockStyle.Fill, CornerRadius = 8, Padding = new Padding(10), Margin = new Padding(0) };
-        _cardSuggestedTags.Controls.Add(_chkSuggestedTags);
-        _cardSuggestedTags.Controls.Add(tagsFooter);
-        _cardSuggestedTags.Controls.Add(_lblSuggestedTagsCap);
+        // Dock assembly inside inner content container so _leftBorder spans full height
+        var body = new Panel { Dock = DockStyle.Fill };
+        body.Controls.Add(_chatScroll);
+        body.Controls.Add(_tagsDrawerHost);
+        body.Controls.Add(_composerDivider);
+        body.Controls.Add(_composerHost);
+        body.Controls.Add(_headerDivider);
+        body.Controls.Add(_headerBar);
 
-        aiLayout.Controls.Add(_lblAiHint, 0, 0);
-        aiLayout.Controls.Add(askRow, 0, 1);
-        aiLayout.Controls.Add(_aiOutputBox, 0, 2);
-        aiLayout.Controls.Add(_cardSuggestedTags, 0, 3);
-
-        Controls.Add(aiLayout);
-        Controls.Add(_headerDivider);
-        Controls.Add(_headerBar);
+        Controls.Add(body);
+        Controls.Add(_leftBorder);
     }
 
     public event EventHandler? WorkspaceMutated;
+    public event EventHandler<string>? InsertIntoNoteRequested;
 
     public void ApplyTheme(MicaThemeManager theme)
     {
         var p = theme.Current;
         BackColor = p.Sidebar;
+        _leftBorder.BackColor = p.Border;
         _headerBar.BackColor = p.Sidebar;
         _headerDivider.BackColor = p.Border;
+        _chatScroll.BackColor = p.Sidebar;
+        _chatStack.BackColor = p.Sidebar;
+        _tagsDrawerHost.BackColor = p.Sidebar;
+        _composerDivider.BackColor = p.Border;
+        _composerHost.BackColor = p.Sidebar;
 
         _lblTitle.Appearance.ForeColor = p.Text;
         _lblTitle.Appearance.Options.UseForeColor = true;
-        _lblAiHint.Appearance.ForeColor = p.Muted;
-        _lblAiHint.Appearance.Options.UseForeColor = true;
+        _lblContextBadge.Appearance.ForeColor = p.Muted;
+        _lblContextBadge.Appearance.Options.UseForeColor = true;
         _lblSuggestedTagsCap.Appearance.ForeColor = p.Muted;
         _lblSuggestedTagsCap.Appearance.Options.UseForeColor = true;
 
         _btnSummarize.ApplyTheme(p);
         _btnSuggestTags.ApplyTheme(p);
         _btnDevPlan.ApplyTheme(p);
-        _btnAskWorkspace.ApplyTheme(p);
+        _btnClearChat.ApplyTheme(p);
+        _btnSend.ApplyTheme(p);
         _btnApplyTags.ApplyTheme(p);
+        _btnDismissTags.ApplyTheme(p);
 
-        theme.StyleTextEdit(_txtAskPrompt, p.Card);
-        _aiOutputBox.FillOverride = p.Canvas;
-        _aiOutputBox.ApplyTheme(p);
-        theme.StyleRichTextBox(_rtfAiOutput, p.Canvas);
-        if (!_aiHasOutput)
-        {
-            _rtfAiOutput.ForeColor = p.Muted;
-        }
+        _promptBox.FillOverride = p.Canvas;
+        _promptBox.ApplyTheme(p);
+        theme.StyleMemoEdit(_txtPrompt, p.Canvas);
 
         _cardSuggestedTags.FillOverride = p.Canvas;
         _cardSuggestedTags.BorderOverride = p.Border;
         _cardSuggestedTags.ApplyTheme(p);
         theme.StyleListBox(_chkSuggestedTags, p.Canvas);
+
+        RebuildChatVisuals();
     }
 
     public Task RefreshAsync(WorkspaceItem? selectedItem, Guid? activeSpaceId)
@@ -185,8 +275,9 @@ public sealed class ContextAndAiPanel : XtraUserControl
         _selectedItem = selectedItem;
         _activeSpaceId = activeSpaceId;
         var hasItem = selectedItem is not null && !selectedItem.IsDeleted;
-        _btnSummarize.Enabled = hasItem;
-        _btnSuggestTags.Enabled = hasItem;
+        _btnSummarize.Enabled = hasItem && !_isThinking;
+        _btnSuggestTags.Enabled = hasItem && !_isThinking;
+        UpdateContextBadge();
         return Task.CompletedTask;
     }
 
@@ -194,31 +285,52 @@ public sealed class ContextAndAiPanel : XtraUserControl
     {
         var tr = loc.CurrentLanguage == "tr";
         _lblTitle.Text = loc.GetString("Ai.PanelTitle");
-        _lblAiHint.Text = loc.GetString("Ai.NoKeyHint");
-        _txtAskPrompt.Properties.NullValuePrompt = loc.GetString("Ai.PromptPlaceholder");
+        _txtPrompt.Properties.NullValuePrompt = tr
+            ? "Çalışma alanına sor... (Enter: Gönder, Shift+Enter: Yeni satır)"
+            : "Ask your workspace... (Enter: Send, Shift+Enter: New line)";
         _lblSuggestedTagsCap.Text = tr ? "ÖNERİLEN ETİKETLER" : "SUGGESTED TAGS";
-        _btnApplyTags.Text = loc.GetString("Ai.ApplySelected");
+        _btnApplyTags.Text = tr ? "Seçilenleri Uygula" : "Apply Selected";
+        _btnDismissTags.Text = tr ? "Kapat" : "Dismiss";
 
         _toolTip.SetToolTip(_btnSummarize, tr ? "Aktif Notu Özetle" : "Summarize Current Note");
         _toolTip.SetToolTip(_btnSuggestTags, tr ? "Etiket ve Bağlantı Öner" : "Suggest Tags & Links");
         _toolTip.SetToolTip(_btnDevPlan, tr ? "Geliştirme Planı Oluştur" : "Generate Developer Plan");
-        _toolTip.SetToolTip(_btnAskWorkspace, tr ? "Çalışma Alanına Sor (Enter)" : "Ask Workspace (Enter)");
+        _toolTip.SetToolTip(_btnClearChat, tr ? "Sohbeti Temizle" : "Clear Chat");
+        _toolTip.SetToolTip(_btnSend, tr ? "Gönder (Enter)" : "Send (Enter)");
 
-        if (!_aiHasOutput)
-        {
-            _rtfAiOutput.Text = tr
-                ? "Üstteki ikonlarla aktif notu özetleyebilir, etiket önerisi alabilir veya geliştirme planı üretebilirsin. Aşağıya doğrudan kendi sorunu yazıp Enter'a basabilirsin."
-                : "Use the toolbar icons above to summarize the active note, suggest tags, or generate a dev plan — or type a question above and press Enter.";
-            _rtfAiOutput.ForeColor = _context.Theme.Current.Muted;
-        }
+        UpdateContextBadge();
+        RebuildChatVisuals();
+    }
+
+    private void UpdateContextBadge()
+    {
+        var tr = _context.Localization.CurrentLanguage == "tr";
+        var model = string.IsNullOrWhiteSpace(_context.Preferences.AiModel) ? "gemini-3.5-flash-lite" : _context.Preferences.AiModel;
+        var itemLabel = _selectedItem is not null && !_selectedItem.IsDeleted
+            ? _selectedItem.Title
+            : (tr ? "Tüm Çalışma Alanı" : "All Workspace");
+        _lblContextBadge.Text = tr
+            ? $"Bağlam: {itemLabel}  ·  {model}"
+            : $"Context: {itemLabel}  ·  {model}";
+    }
+
+    private void ClearConversation()
+    {
+        _messages.Clear();
+        _chkSuggestedTags.Items.Clear();
+        _tagsDrawerHost.Visible = false;
+        RebuildChatVisuals();
     }
 
     private async Task RunDevPlanAiAsync()
     {
-        var prompt =
-            "Analyze the current workspace items, relations, and linked codebase. " +
-            "Propose a structured developer action plan with concrete next tasks and suggest tags or architectural links.";
+        var tr = _context.Localization.CurrentLanguage == "tr";
+        var displayPrompt = tr ? "Çalışma alanı ve kod tabanı için geliştirme planı oluştur." : "Generate a developer action plan for the current workspace.";
+        var prompt = tr
+            ? "Mevcut çalışma alanı notlarını, görevlerini, ilişkilerini ve bağlı kod tabanını analiz et. Somut sonraki adımlar içeren Türkçe bir geliştirme planı oluştur."
+            : "Analyze the current workspace items, relations, and linked codebase. Propose a structured developer action plan with concrete next tasks.";
 
+        AppendMessage(ChatRole.User, displayPrompt);
         await ExecuteAiBusyAsync(async () =>
         {
             var response = await _context.AiService.AskWorkspaceAsync(
@@ -228,8 +340,7 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 _context.Preferences.AiModel,
                 _context.Preferences.AiCustomEndpoint);
 
-            SetAiOutputText(response.Content);
-            PopulateSuggestedTags(response);
+            AppendAssistantResponse(response);
         });
     }
 
@@ -240,12 +351,18 @@ public sealed class ContextAndAiPanel : XtraUserControl
             return;
         }
 
+        var tr = _context.Localization.CurrentLanguage == "tr";
+        var displayPrompt = taskKind == AiTaskKind.Summarize
+            ? (tr ? $"\"{_selectedItem.Title}\" notunu özetle." : $"Summarize \"{_selectedItem.Title}\".")
+            : (tr ? $"\"{_selectedItem.Title}\" için etiket ve bağlantı öner." : $"Suggest tags and links for \"{_selectedItem.Title}\".");
+
+        var prompt = taskKind == AiTaskKind.Summarize
+            ? (tr ? "Bu çalışma alanı notunu açık, özlü ve Türkçe olarak özetle." : "Summarize this workspace item clearly and concisely.")
+            : (tr ? "Bu not için kısa, alakalı Türkçe etiketler ve ilişkili kavramlar öner." : "Suggest concise tags and related concepts for this item.");
+
+        AppendMessage(ChatRole.User, displayPrompt);
         await ExecuteAiBusyAsync(async () =>
         {
-            var prompt = taskKind == AiTaskKind.Summarize
-                ? "Summarize this workspace item clearly."
-                : "Suggest concise tags and related concepts for this item.";
-
             var response = await _context.AiService.RunOnItemAsync(
                 _context.Preferences.AiProvider,
                 taskKind,
@@ -254,62 +371,90 @@ public sealed class ContextAndAiPanel : XtraUserControl
                 _context.Preferences.AiModel,
                 _context.Preferences.AiCustomEndpoint);
 
-            SetAiOutputText(response.Content);
-            PopulateSuggestedTags(response);
+            AppendAssistantResponse(response);
         });
     }
 
-    private async Task AskWorkspaceAsync()
+    private async Task AskWorkspaceAsync(string? presetPrompt = null)
     {
-        if (string.IsNullOrWhiteSpace(_txtAskPrompt.Text))
+        var userText = (presetPrompt ?? _txtPrompt.Text)?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(userText))
         {
             return;
         }
 
+        if (presetPrompt is null)
+        {
+            _txtPrompt.Text = string.Empty;
+        }
+
+        AppendMessage(ChatRole.User, userText);
         await ExecuteAiBusyAsync(async () =>
         {
             var response = await _context.AiService.AskWorkspaceAsync(
                 _context.Preferences.AiProvider,
-                _txtAskPrompt.Text.Trim(),
+                userText,
                 _activeSpaceId,
                 _context.Preferences.AiModel,
                 _context.Preferences.AiCustomEndpoint);
 
-            SetAiOutputText(response.Content);
-            PopulateSuggestedTags(response);
+            AppendAssistantResponse(response);
         });
     }
 
-    private void SetAiOutputText(string content)
+    private void AppendMessage(ChatRole role, string text)
     {
-        _aiHasOutput = true;
-        _rtfAiOutput.ForeColor = _context.Theme.Current.Text;
-        _rtfAiOutput.Text = content;
+        _messages.Add(new ChatMessage(role, text.Trim(), DateTime.Now));
+        RebuildChatVisuals();
+        ScrollToBottom();
+    }
+
+    private void AppendAssistantResponse(AiResponse response)
+    {
+        var body = response.Content.Trim();
+        if (response.SuggestedRelations.Count > 0)
+        {
+            var tr = _context.Localization.CurrentLanguage == "tr";
+            var relLabel = tr ? "Önerilen bağlantılar" : "Suggested relations";
+            body += $"{Environment.NewLine}{Environment.NewLine}{relLabel}: {string.Join(", ", response.SuggestedRelations)}";
+        }
+
+        AppendMessage(ChatRole.Assistant, body);
+        PopulateSuggestedTags(response);
     }
 
     private async Task ExecuteAiBusyAsync(Func<Task> action)
     {
+        _isThinking = true;
         UseWaitCursor = true;
         _btnSummarize.Enabled = false;
         _btnSuggestTags.Enabled = false;
         _btnDevPlan.Enabled = false;
-        _btnAskWorkspace.Enabled = false;
+        _btnSend.Enabled = false;
+        _txtPrompt.Enabled = false;
+        RebuildChatVisuals();
+        ScrollToBottom();
+
         try
         {
             await action();
         }
         catch (Exception ex)
         {
-            MicaDialogs.ShowWarning(this, _context.Localization.GetString("Ai.PanelTitle"), ex.Message);
+            AppendMessage(ChatRole.Error, ex.Message);
         }
         finally
         {
+            _isThinking = false;
             UseWaitCursor = false;
             var hasItem = _selectedItem is not null && !_selectedItem.IsDeleted;
             _btnSummarize.Enabled = hasItem;
             _btnSuggestTags.Enabled = hasItem;
             _btnDevPlan.Enabled = true;
-            _btnAskWorkspace.Enabled = true;
+            _btnSend.Enabled = true;
+            _txtPrompt.Enabled = true;
+            RebuildChatVisuals();
+            ScrollToBottom();
         }
     }
 
@@ -321,12 +466,9 @@ public sealed class ContextAndAiPanel : XtraUserControl
             _chkSuggestedTags.Items.Add(tag, true);
         }
 
-        if (response.SuggestedRelations.Count > 0)
-        {
-            _rtfAiOutput.Text += $"{Environment.NewLine}{Environment.NewLine}Suggested relations: {string.Join(", ", response.SuggestedRelations)}";
-        }
-
-        _btnApplyTags.Enabled = _chkSuggestedTags.Items.Count > 0 && _selectedItem is not null;
+        var hasTags = _chkSuggestedTags.Items.Count > 0 && _selectedItem is not null;
+        _btnApplyTags.Enabled = hasTags;
+        _tagsDrawerHost.Visible = hasTags;
     }
 
     private async Task ApplySelectedTagsAsync()
@@ -351,12 +493,328 @@ public sealed class ContextAndAiPanel : XtraUserControl
             await _context.AiService.ApplyApprovedTagsAsync(_selectedItem.Id, approved);
             _chkSuggestedTags.Items.Clear();
             _btnApplyTags.Enabled = false;
+            _tagsDrawerHost.Visible = false;
             WorkspaceMutated?.Invoke(this, EventArgs.Empty);
         }
         catch (Exception ex)
         {
             MicaDialogs.ShowError(this, _context.Localization.GetString("Ai.PanelTitle"), ex);
         }
+    }
+
+    private int GetCardWidth() => Math.Max(220, _chatScroll.ClientSize.Width - 26);
+
+    private void ResizeChatCards()
+    {
+        var cardW = GetCardWidth();
+        _chatStack.SuspendLayout();
+        try
+        {
+            foreach (Control ctrl in _chatStack.Controls)
+            {
+                if (ctrl.Width != cardW)
+                {
+                    ctrl.Width = cardW;
+                }
+            }
+        }
+        finally
+        {
+            _chatStack.ResumeLayout(true);
+        }
+    }
+
+    private void RebuildChatVisuals()
+    {
+        var p = _context.Theme.Current;
+        var tr = _context.Localization.CurrentLanguage == "tr";
+        var cardW = GetCardWidth();
+
+        _chatStack.SuspendLayout();
+        try
+        {
+            foreach (Control old in _chatStack.Controls)
+            {
+                old.Dispose();
+            }
+
+            _chatStack.Controls.Clear();
+
+            if (_messages.Count == 0 && !_isThinking)
+            {
+                _chatStack.Controls.Add(BuildWelcomeCard(p, tr, cardW));
+                return;
+            }
+
+            foreach (var msg in _messages)
+            {
+                _chatStack.Controls.Add(BuildMessageCard(msg, p, tr, cardW));
+            }
+
+            if (_isThinking)
+            {
+                _chatStack.Controls.Add(BuildThinkingCard(p, tr, cardW));
+            }
+        }
+        finally
+        {
+            _chatStack.ResumeLayout(true);
+        }
+    }
+
+    private Control BuildWelcomeCard(MicaPalette p, bool tr, int cardW)
+    {
+        var card = new MicaCardPanel
+        {
+            Width = cardW,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            CornerRadius = 9,
+            Padding = new Padding(12),
+            Margin = new Padding(0, 0, 0, 10),
+            FillOverride = p.Canvas,
+            BorderOverride = p.Border
+        };
+        card.ApplyTheme(p);
+
+        var stack = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+
+        var title = new LabelControl
+        {
+            Text = tr ? "Mica Yapay Zeka Asistanı" : "Mica AI Assistant",
+            AutoSizeMode = LabelAutoSizeMode.Vertical,
+            Width = cardW - 26,
+            Margin = new Padding(0, 0, 0, 6)
+        };
+        title.Appearance.Font = new Font("Segoe UI Semibold", 9.5f);
+        title.Appearance.ForeColor = p.Text;
+        title.Appearance.Options.UseFont = true;
+        title.Appearance.Options.UseForeColor = true;
+
+        var subtitle = new LabelControl
+        {
+            Text = tr
+                ? "Aktif notlarını özetleyebilir, etiket önerebilir veya tüm çalışma alanın hakkında sorularını yanıtlayabilirim."
+                : "I can summarize your active notes, suggest tags, or answer questions across your entire workspace.",
+            AutoSizeMode = LabelAutoSizeMode.Vertical,
+            Width = cardW - 26,
+            Margin = new Padding(0, 0, 0, 10)
+        };
+        subtitle.Appearance.Font = new Font("Segoe UI", 8.5f);
+        subtitle.Appearance.ForeColor = p.Muted;
+        subtitle.Appearance.Options.UseFont = true;
+        subtitle.Appearance.Options.UseForeColor = true;
+
+        stack.Controls.Add(title);
+        stack.Controls.Add(subtitle);
+
+        var starters = tr
+            ? new (string Label, Func<Task> Action)[]
+            {
+                ("Aktif notu özetle", () => RunAiTaskAsync(AiTaskKind.Summarize)),
+                ("Bu not için etiket öner", () => RunAiTaskAsync(AiTaskKind.SuggestMetadata)),
+                ("Çalışma alanındaki görevleri özetle", () => AskWorkspaceAsync("Çalışma alanındaki mevcut görevleri ve önceliklerini kısa maddelerle özetle."))
+            }
+            : new (string Label, Func<Task> Action)[]
+            {
+                ("Summarize active note", () => RunAiTaskAsync(AiTaskKind.Summarize)),
+                ("Suggest tags for this note", () => RunAiTaskAsync(AiTaskKind.SuggestMetadata)),
+                ("Summarize workspace tasks", () => AskWorkspaceAsync("Summarize all open tasks and priorities in my workspace."))
+            };
+
+        foreach (var (label, act) in starters)
+        {
+            var btn = new MicaButton
+            {
+                Text = label,
+                Size = new Size(cardW - 26, 30),
+                Kind = MicaButtonKind.Secondary,
+                CornerRadius = 7,
+                Font = new Font("Segoe UI", 8.25f),
+                Margin = new Padding(0, 0, 0, 6)
+            };
+            btn.ApplyTheme(p);
+            btn.Click += async (_, _) => await act();
+            stack.Controls.Add(btn);
+        }
+
+        card.Controls.Add(stack);
+        return card;
+    }
+
+    private Control BuildMessageCard(ChatMessage msg, MicaPalette p, bool tr, int cardW)
+    {
+        var isUser = msg.Role == ChatRole.User;
+        var isErr = msg.Role == ChatRole.Error;
+
+        var fill = isUser
+            ? (p.IsDark ? Color.FromArgb(42, 38, 64) : Color.FromArgb(234, 231, 252))
+            : isErr
+                ? (p.IsDark ? Color.FromArgb(58, 30, 34) : Color.FromArgb(253, 236, 238))
+                : p.Canvas;
+
+        var border = isUser
+            ? Color.FromArgb(145, p.Accent)
+            : isErr
+                ? p.Danger
+                : p.Border;
+
+        var card = new MicaCardPanel
+        {
+            Width = cardW,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            CornerRadius = 9,
+            Padding = new Padding(10, 8, 10, 8),
+            Margin = new Padding(0, 0, 0, 8),
+            FillOverride = fill,
+            BorderOverride = border
+        };
+        card.ApplyTheme(p);
+
+        var inner = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown,
+            WrapContents = false,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            Dock = DockStyle.Fill,
+            Margin = new Padding(0),
+            Padding = new Padding(0)
+        };
+
+        var senderText = isUser
+            ? (tr ? "Sen" : "You")
+            : isErr
+                ? (tr ? "Hata" : "Error")
+                : "Mica AI";
+
+        var meta = new LabelControl
+        {
+            Text = $"{senderText}  ·  {msg.TimestampLocal:HH:mm}",
+            AutoSizeMode = LabelAutoSizeMode.Horizontal,
+            Margin = new Padding(0, 0, 0, 4)
+        };
+        meta.Appearance.Font = new Font("Segoe UI Semibold", 7.75f);
+        meta.Appearance.ForeColor = isUser ? p.Accent : (isErr ? p.Danger : p.Muted);
+        meta.Appearance.Options.UseFont = true;
+        meta.Appearance.Options.UseForeColor = true;
+
+        var contentWidth = Math.Max(180, cardW - 24);
+        var bodyLbl = new LabelControl
+        {
+            Text = msg.Text,
+            AutoSizeMode = LabelAutoSizeMode.Vertical,
+            Width = contentWidth,
+            AllowHtmlString = false,
+            Margin = new Padding(0, 0, 0, isUser || isErr ? 0 : 6)
+        };
+        bodyLbl.Appearance.Font = new Font("Segoe UI", 8.75f);
+        bodyLbl.Appearance.ForeColor = isErr ? p.Danger : p.Text;
+        bodyLbl.Appearance.TextOptions.WordWrap = DevExpress.Utils.WordWrap.Wrap;
+        bodyLbl.Appearance.Options.UseFont = true;
+        bodyLbl.Appearance.Options.UseForeColor = true;
+        bodyLbl.Appearance.Options.UseTextOptions = true;
+
+        inner.Controls.Add(meta);
+        inner.Controls.Add(bodyLbl);
+
+        if (msg.Role == ChatRole.Assistant)
+        {
+            var actions = new FlowLayoutPanel
+            {
+                AutoSize = true,
+                WrapContents = false,
+                Margin = new Padding(0, 2, 0, 0),
+                Padding = new Padding(0)
+            };
+
+            var btnCopy = new MicaButton
+            {
+                Text = tr ? "Kopyala" : "Copy",
+                Size = new Size(72, 24),
+                Kind = MicaButtonKind.Ghost,
+                CornerRadius = 5,
+                Font = new Font("Segoe UI", 7.75f),
+                Margin = new Padding(0, 0, 6, 0)
+            };
+            btnCopy.ApplyTheme(p);
+            btnCopy.Click += (_, _) =>
+            {
+                Clipboard.SetText(msg.Text);
+                btnCopy.Text = tr ? "Kopyalandı" : "Copied";
+            };
+
+            var btnInsert = new MicaButton
+            {
+                Text = tr ? "Nota Ekle" : "Insert to Note",
+                Size = new Size(92, 24),
+                Kind = MicaButtonKind.Secondary,
+                CornerRadius = 5,
+                Font = new Font("Segoe UI", 7.75f),
+                Enabled = _selectedItem is not null && !_selectedItem.IsDeleted,
+                Margin = new Padding(0)
+            };
+            btnInsert.ApplyTheme(p);
+            btnInsert.Click += (_, _) => InsertIntoNoteRequested?.Invoke(this, $"{Environment.NewLine}{Environment.NewLine}{msg.Text}");
+
+            actions.Controls.Add(btnCopy);
+            actions.Controls.Add(btnInsert);
+            inner.Controls.Add(actions);
+        }
+
+        card.Controls.Add(inner);
+        return card;
+    }
+
+    private Control BuildThinkingCard(MicaPalette p, bool tr, int cardW)
+    {
+        var card = new MicaCardPanel
+        {
+            Width = cardW,
+            Height = 40,
+            CornerRadius = 9,
+            Padding = new Padding(12, 10, 12, 10),
+            Margin = new Padding(0, 0, 0, 8),
+            FillOverride = p.Canvas,
+            BorderOverride = Color.FromArgb(140, p.Accent)
+        };
+        card.ApplyTheme(p);
+
+        var lbl = new LabelControl
+        {
+            Text = tr ? "✦  Mica AI düşünüyor..." : "✦  Mica AI is thinking...",
+            Dock = DockStyle.Fill,
+            AutoSizeMode = LabelAutoSizeMode.None
+        };
+        lbl.Appearance.Font = new Font("Segoe UI Italic", 8.5f);
+        lbl.Appearance.ForeColor = p.Accent;
+        lbl.Appearance.TextOptions.VAlignment = DevExpress.Utils.VertAlignment.Center;
+        lbl.Appearance.Options.UseFont = true;
+        lbl.Appearance.Options.UseForeColor = true;
+        lbl.Appearance.Options.UseTextOptions = true;
+        card.Controls.Add(lbl);
+        return card;
+    }
+
+    private void ScrollToBottom()
+    {
+        if (!_chatScroll.IsHandleCreated)
+        {
+            return;
+        }
+
+        _chatScroll.PerformLayout();
+        _chatScroll.AutoScrollPosition = new Point(0, Math.Max(0, _chatStack.Height));
     }
 
     private static MicaIconButton CreateHeaderIcon(MicaGlyph glyph) => new()
